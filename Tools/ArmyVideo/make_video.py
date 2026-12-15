@@ -117,7 +117,7 @@ def confetti(c, t, op=1.):
 # ---------- 사진 ----------
 FOUND = {r['no']: r for r in json.load(open('keep.json'))}
 _g = json.load(open('group.json'))
-for _i in [int(_k) for _k in _g]:
+for _i in (1, 2, 3):
     FOUND[100 + _i] = dict(no=100 + _i, f=f'g{_i}.jpg', album='단체 사진', at='', name='', box=_g[str(_i)]['box'],
                            W=_g[str(_i)]['W'], H=_g[str(_i)]['H'], cls='ok', sim=_g[str(_i)]['sim'])
 def label_of(r):
@@ -207,7 +207,7 @@ def notice_card():
         d.rectangle((S(16), S(16), w - S(16), h - S(16)), outline=NAVY + (120,), width=S(1))
         bake(im, '입 영 통 지 서', FJ, S(44), NAVY, w / 2, S(64))
         d.line((S(60), S(104), w - S(60), S(104)), fill=NAVY + (180,), width=S(2))
-        rows = [('성    명', f'{NAME} 선생님'), ('소    속', '유년부 교사'), ('입 영 일', '곧 (날짜 추후)'), ('임    무', '건강하게 다녀오기!')]
+        rows = [('성    명', f'{NAME} 선생님'), ('소    속', '유년부 교사'), ('입 영 일', '곧 입대합니다'), ('임    무', '건강하게 다녀오기!')]
         for i, (a, b) in enumerate(rows):
             y = S(150) + i * S(54)
             bake(im, a, FJ, S(26), mix(NAVY, WHITE, 0.25), S(70), y, anchor='l')
@@ -450,7 +450,7 @@ def sticky(j):
         bake(im, '아이 메시지\n자리', FG, S(24), NAVY, w / 2, h / 2)
         return mk(shadowed(im, S(2)))
     return cached(('sticky', j), f)
-STK = [(95, 100, -8), (865, 110, 7), (100, 445, 6), (860, 440, -6)]
+STK = []   # 아이 메시지 쪽지: 사용자 결정으로 뺌 (받으면 다시 채운다)
 
 def blur_bg(no):
     def f():
@@ -584,7 +584,7 @@ if MODE == 'board':
              (6, 3.0, '군번줄'), (6, 9.0, '엔딩: 단체 사진 + 선생님 표시'), (6, 12.5, '엔딩 마무리')]
     tw, th, cols = 480, 270, 3; rows = (len(picks) + cols - 1) // cols
     sheet = Image.new('RGB', (cols * (tw + 24) + 24, 90 + rows * (th + 64)), (250, 244, 230)); d = ImageDraw.Draw(sheet)
-    d.text((24, 30), f'스토리보드 v5 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
+    d.text((24, 30), f'스토리보드 v6 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
     for n, (si, lt, lab) in enumerate(picks):
         t = STARTS[si] + lt; im = Image.fromarray(render(t)).resize((tw, th), Image.LANCZOS)
         x = 24 + (n % cols) * (tw + 24); y = 90 + (n // cols) * (th + 64); sheet.paste(im, (x, y))
