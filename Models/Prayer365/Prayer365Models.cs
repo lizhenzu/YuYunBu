@@ -98,6 +98,8 @@ namespace BulletinBoard.Models.Prayer365
         public bool            IsToday  { get; set; }
         public DateTime        Today    { get; set; }
         public Prayer365Item?  Item     { get; set; }
+        /// <summary>백업 표의 원래 기도문 — 관리자 보기에서 쉬운 글과 비교할 때만 채운다 (없으면 null)</summary>
+        public Prayer365Item?  Backup   { get; set; }
         public bool            IsStaff  { get; set; }
         public bool            IsClosed { get; set; }   // StaffOnly 인데 관리자가 아님 — 기도문을 보여 주지 않는다
         /// <summary>홈 "자녀를 위한 365" 로 들어온 일반 보기 (?view=user) — 관리자여도 관리 버튼을 숨긴다 (2026-10-03)</summary>
