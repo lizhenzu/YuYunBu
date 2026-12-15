@@ -281,6 +281,55 @@
                 }
             </div>
             @if (bAmen) { <div class="amen">아멘.</div> }
+
+            @* 무엇이 어떻게 바뀌었나 — As-Is(기존) → To-Be(변경) 표.  괄호 풀이는 노랗게 표시 *@
+            var diff = BulletinBoard.Models.Prayer365.Prayer365Diff.Compare(bk, it);
+            <style>
+                .dfT { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.6; margin-top: 8px; }
+                .dfT th, .dfT td { border: 1px solid #E2E5E9; padding: 8px 9px; vertical-align: top; word-break: keep-all; }
+                .dfT th { background: #EEF1F4; font-weight: 800; text-align: center; }
+                .dfT td.no { width: 28px; text-align: center; color: #8A93A0; }
+                .dfT td.as { background: #FFF7F5; width: 46%; }
+                .dfT td.to { background: #F3FBF5; }
+                .dfT td i { color: #9AA3AE; font-style: normal; }
+                .dfT mark { background: #FFE58A; padding: 0 2px; border-radius: 3px; }
+                .dfSum { margin-top: 6px; font-size: 12px; color: #6B7480; }
+            </style>
+            <div style="margin:28px 0 6px;font-size:15px;font-weight:800">바뀐 내용 (As-Is → To-Be)</div>
+            <div class="dfSum">본문 글자 수(공백 제외) @diff.AsIsLen → @diff.ToBeLen
+                @if (diff.AsIsLen > 0) { <text> (@((diff.ToBeLen - diff.AsIsLen) * 100 / diff.AsIsLen)%)</text> }
+                · 바뀐 곳 @diff.Rows.Count 군데</div>
+            @if (diff.Rows.Count == 0)
+            {
+                <div class="dfSum" style="margin-top:12px">기존 글과 같아요. 바뀐 곳이 없어요.</div>
+            }
+            else
+            {
+                <table class="dfT">
+                    <thead><tr><th>#</th><th>기존 (As-Is)</th><th>변경 (To-Be)</th></tr></thead>
+                    <tbody>
+                    @{ int dn = 0; }
+                    @foreach (var dr in diff.Rows)
+                    {
+                        dn++;
+                        <tr>
+                            <td class="no">@dn</td>
+                            <td class="as">@if (dr.AsIs == null) { <i>(없음)</i> } else { <text>@dr.AsIs</text> }</td>
+                            <td class="to">
+                                @if (dr.ToBe == null) { <i>(삭제)</i> }
+                                else
+                                {
+                                    foreach (var part in System.Text.RegularExpressions.Regex.Split(dr.ToBe, @"(\([^)]*\))"))
+                                    {
+                                        if (part.StartsWith("(") && part.EndsWith(")")) { <mark>@part</mark> } else { <text>@part</text> }
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            }
         }
     }
     else
