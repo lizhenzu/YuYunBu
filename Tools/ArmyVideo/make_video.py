@@ -431,10 +431,10 @@ def s_group(c, t, d):
 def note(k):
     def f():
         if k == 1:
-            w, h = S(720), S(300); im = Image.new('RGBA', (w, h), NAVY + (255,))
-            bake(im, '내가 너와 함께 있어\n네가 어디로 가든지 너를 지키며\n너를 이끌어 이 땅으로 돌아오게 할지라',
-                 FJ, S(35), CREAM, w / 2, h * 0.43, 0.45)
-            bake(im, '창세기 28:15', FG, S(28), YEL, w / 2, h * 0.84)
+            w, h = S(760), S(350); im = Image.new('RGBA', (w, h), NAVY + (255,))
+            bake(im, '내가 네게 명한 것이 아니냐\n마음을 강하게 하고 담대히 하라\n두려워하지 말며 놀라지 말라\n네가 어디로 가든지\n네 하나님 여호와가 너와 함께 하느니라.',
+                 FJ, S(31), CREAM, w / 2, h * 0.44, 0.42)
+            bake(im, '여호수아 1:9', FG, S(30), YEL, w / 2, h * 0.89)
         else:
             w, h = S(640), S(250); im = Image.new('RGBA', (w, h), WHITE + (255,)); d = ImageDraw.Draw(im)
             d.rectangle((0, 0, w, S(16)), fill=MINT + (255,))
@@ -584,7 +584,7 @@ if MODE == 'board':
              (6, 3.0, '군번줄'), (6, 9.0, '엔딩: 단체 사진 + 선생님 표시'), (6, 12.5, '엔딩 마무리')]
     tw, th, cols = 480, 270, 3; rows = (len(picks) + cols - 1) // cols
     sheet = Image.new('RGB', (cols * (tw + 24) + 24, 90 + rows * (th + 64)), (250, 244, 230)); d = ImageDraw.Draw(sheet)
-    d.text((24, 30), f'스토리보드 v7 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
+    d.text((24, 30), f'스토리보드 v8 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
     for n, (si, lt, lab) in enumerate(picks):
         t = STARTS[si] + lt; im = Image.fromarray(render(t)).resize((tw, th), Image.LANCZOS)
         x = 24 + (n % cols) * (tw + 24); y = 90 + (n // cols) * (th + 64); sheet.paste(im, (x, y))
