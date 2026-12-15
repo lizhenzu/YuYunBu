@@ -440,7 +440,7 @@ def note(k):
             d.rectangle((0, 0, w, S(16)), fill=MINT + (255,))
             for yy in range(S(70), h - S(20), S(44)):
                 d.line((S(30), yy, w - S(30), yy), fill=mix(MINT, WHITE, 0.6) + (255,), width=max(1, S(1.5)))
-            bake(im, '늘 웃으며 아이들 곁에\n있어 줘서 고마워요!', FG, S(46), NAVY, w / 2, h * 0.52, 0.35)
+            bake(im, '우리 선생님이 최고예요!\n건강하게 다녀오세요!', FG, S(48), NAVY, w / 2, h * 0.52, 0.35)
         return mk(shadowed(im, S(6)))
     return cached(('note', k), f)
 def sticky(j):
@@ -472,7 +472,6 @@ def s_msg(c, t, d):
             for j, (x, y, ang) in enumerate(STK):
                 p = (lt - 1.0 - 0.3 * j) / 0.5
                 put(c, sticky(j), S(x), S(y) + S(4) * math.sin(t * 2 + j), 0.5 + 0.5 * eob(p), ang + 2 * math.sin(t * 1.5 + j), cl(p * 3) * op)
-    put(c, txt('(예시 문구)', FG, S(20), (150, 135, 110)), W - S(70), S(26), 1, 0, 0.9)
 
 # ---------- 섹션: 엔딩 (군번줄 + 단체 사진) ----------
 def dogtag(lines, w, h):
@@ -584,7 +583,7 @@ if MODE == 'board':
              (6, 3.0, '군번줄'), (6, 9.0, '엔딩: 단체 사진 + 선생님 표시'), (6, 12.5, '엔딩 마무리')]
     tw, th, cols = 480, 270, 3; rows = (len(picks) + cols - 1) // cols
     sheet = Image.new('RGB', (cols * (tw + 24) + 24, 90 + rows * (th + 64)), (250, 244, 230)); d = ImageDraw.Draw(sheet)
-    d.text((24, 30), f'스토리보드 v8 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
+    d.text((24, 30), f'스토리보드 v9 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
     for n, (si, lt, lab) in enumerate(picks):
         t = STARTS[si] + lt; im = Image.fromarray(render(t)).resize((tw, th), Image.LANCZOS)
         x = 24 + (n % cols) * (tw + 24); y = 90 + (n // cols) * (th + 64); sheet.paste(im, (x, y))
