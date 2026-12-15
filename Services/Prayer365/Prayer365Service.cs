@@ -11,6 +11,8 @@ namespace BulletinBoard.Services.Prayer365
     {
         Task EnsureTableAsync();
         Task<Prayer365Item?> GetAsync(string md);
+        /// <summary>백업 표(Prayer365_bak_20261215)의 원래 기도문 — 쉬운 글 비교용. 표나 줄이 없으면 null</summary>
+        Task<Prayer365Item?> GetBackupAsync(string md);
         /// <summary>제목만 (홈 배너용 — 가벼운 조회).  없으면 null</summary>
         Task<string?> GetTitleAsync(string md);
         /// <summary>조회 수 +1 하고 새 값을 돌려준다 (기도문이 없으면 0)</summary>
@@ -109,6 +111,26 @@ CREATE TABLE dbo.Prayer365ViewDay (
                 _tableChecked = true;
             }
             finally { _lock.Release(); }
+        }
+
+        public async Task<Prayer365Item?> GetBackupAsync(string md)
+        {
+            await using var con = Conn();
+            await con.OpenAsync();
+            await using var cmd = new SqlCommand(@"
+IF OBJECT_ID(N'dbo.Prayer365_bak_20261215', N'U') IS NULL SELECT TOP 0 1 WHERE 1=0;
+ELSE SELECT MonthDay, Title, VerseRef, VerseText, Body FROM dbo.Prayer365_bak_20261215 WITH (NOLOCK) WHERE MonthDay=@Md;", con);
+            cmd.Parameters.Add("@Md", SqlDbType.Char, 4).Value = md;
+            await using var r = await cmd.ExecuteReaderAsync();
+            if (!await r.ReadAsync() || r.FieldCount < 5) return null;
+            return new Prayer365Item
+            {
+                MonthDay  = r.GetString(0),
+                Title     = r.GetString(1),
+                VerseRef  = r.IsDBNull(2) ? null : r.GetString(2),
+                VerseText = r.IsDBNull(3) ? null : r.GetString(3),
+                Body      = r.GetString(4),
+            };
         }
 
         public async Task<Prayer365Item?> GetAsync(string md)

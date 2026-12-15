@@ -58,6 +58,13 @@ public class Prayer365Controller : Controller
             SignedIn = User.Identity?.IsAuthenticated == true,
         };
 
+        // 쉬운 글 비교 — 관리자 보기에서만 백업 표의 원래 기도문을 아래에 함께 보여 준다
+        if (vm.Item != null && IsStaff && !userView)
+        {
+            try { vm.Backup = await _svc.GetBackupAsync(md!); }
+            catch { vm.Backup = null; }   // 백업 표 문제로 기도문을 막지 않는다
+        }
+
         // 오늘 기도 했어요 — 로그인한 사람은 개인별 기록으로 이미 눌렀는지 본다 (다른 기기에서 눌러도 같게)
         if (vm.Item != null && User.Identity?.IsAuthenticated == true && !string.IsNullOrEmpty(User.Identity.Name))
         {
