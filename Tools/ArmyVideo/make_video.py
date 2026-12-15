@@ -245,7 +245,7 @@ def s_open(c, t, d):
         p = eo(q / 0.5); put(c, pill('잠실새내교회 유년부 응원 영상', MINT, NAVY, S(24)), W / 2, S(120) + S(14) * (1 - p), 1, 0, p)
         p = eo((q - 0.3) / 0.5); put(c, txt('작전명:', FJ, S(48), CORAL), W / 2, S(190) + S(14) * (1 - p), 1, 0, p)
         p = (q - 0.55) / 0.6
-        put(c, txt(f'{NAME} 무사 귀환', FJ, S(92), NAVY, S(5), WHITE), W / 2, S(285), 0.55 + 0.45 * eob(p), 0, cl(p * 3))
+        put(c, txt(f'{NAME} 임무 완수', FJ, S(92), NAVY, S(5), WHITE), W / 2, S(285), 0.55 + 0.45 * eob(p), 0, cl(p * 3))
         p = eo((q - 1.2) / 0.4); put(c, rect(S(430), S(8), YEL), W / 2, S(345), p, -1.5, p)
         p = eo((q - 1.5) / 0.5); put(c, txt('군대 잘 다녀오세요!', FG, S(40), CORAL), W / 2, S(400) + S(12) * (1 - p), 1, 0, p)
         ps = (q - 2.0) / 0.25
@@ -495,7 +495,7 @@ def dogtag(lines, w, h):
 
 def tags():
     def f():
-        a = mk(dogtag([(f'{NAME}', 34), ('유년부 교사', 22), ('작전명: 무사 귀환', 22)], S(340), S(190)))
+        a = mk(dogtag([(f'{NAME}', 34), ('유년부 교사', 22), ('작전명: 임무 완수', 22)], S(340), S(190)))
         b = mk(dogtag([('기다릴게요', 30), ('유년부 일동', 22), ('2026 겨울', 22)], S(340), S(190)))
         return a, b
     return cached('tags', f)
@@ -530,7 +530,7 @@ def s_end(c, t, d):
         put(c, a, S(330), S(220) - (1 - pa) * S(300), 1, -8 + sw, op * cl(t / 0.3))
         put(c, b, S(630), S(250) - (1 - pb) * S(300), 1, 7 - sw, op * cl((t - 0.5) / 0.3))
         p = eo((t - 1.8) / 0.6)
-        put(c, txt('작전명: 김연준 선생님 무사 귀환', FJ, S(38), NAVY), W / 2, S(450) + S(14) * (1 - p), 1, 0, p * op)
+        put(c, txt('작전명: 김연준 선생님 임무 완수', FJ, S(38), NAVY), W / 2, S(450) + S(14) * (1 - p), 1, 0, p * op)
         return
     q = t - 6.0
     confetti(c, q)
@@ -593,7 +593,7 @@ if MODE == 'board':
              (6, 3.0, '군번줄'), (6, 9.0, '엔딩: 단체 사진 + 선생님 표시'), (6, 12.5, '엔딩 마무리')]
     tw, th, cols = 480, 270, 3; rows = (len(picks) + cols - 1) // cols
     sheet = Image.new('RGB', (cols * (tw + 24) + 24, 90 + rows * (th + 64)), (250, 244, 230)); d = ImageDraw.Draw(sheet)
-    d.text((24, 30), f'스토리보드 v11 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
+    d.text((24, 30), f'스토리보드 v12 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
     for n, (si, lt, lab) in enumerate(picks):
         t = STARTS[si] + lt; im = Image.fromarray(render(t)).resize((tw, th), Image.LANCZOS)
         x = 24 + (n % cols) * (tw + 24); y = 90 + (n // cols) * (th + 64); sheet.paste(im, (x, y))
