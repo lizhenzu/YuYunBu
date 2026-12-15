@@ -20,6 +20,26 @@ namespace BulletinBoard.Common
         }
     }
 
+    /// <summary>한 묶음이 돌려준 결과 집합 하나 (SELECT 한 번)</summary>
+    public class SqlResultSet
+    {
+        public int BatchNo { get; set; }
+        public List<string> Columns { get; } = new List<string>();
+        public List<string?[]> Rows { get; } = new List<string?[]>();
+        /// <summary>표시 한도를 넘어 뒤 행을 생략했는지</summary>
+        public bool Truncated { get; set; }
+    }
+
+    /// <summary>묶음 실행 결과 전체</summary>
+    public class SqlRunResult
+    {
+        public int BatchCount { get; set; }
+        public int Affected { get; set; }
+        /// <summary>true 면 저장했고, false 면 시험 실행이라 모두 되돌렸다</summary>
+        public bool Committed { get; set; }
+        public List<SqlResultSet> Sets { get; } = new List<SqlResultSet>();
+    }
+
     /// <summary>
     /// SSMS 처럼 GO 로 나눈 SQL 을 실행한다 (2026-11-05).
     /// GO 는 SQL 문이 아니라 SSMS · sqlcmd 의 구분자라서 SqlCommand 에 그대로 넘기면 문법 오류가 난다.
@@ -114,6 +134,61 @@ namespace BulletinBoard.Common
                 throw new SqlBatchException(batches.Count, batches.Count, ex);
             }
             return affected;
+        }
+
+        /// <summary>결과 집합 한 개당 화면에 담을 최대 행 수</summary>
+        public const int MaxRowsPerSet = 500;
+
+        /// <summary>
+        /// Run 과 같지만 SELECT 결과 행도 읽어 돌려준다.
+        /// commit 이 false 면 끝까지 실행한 뒤 모두 되돌린다 (시험 실행)
+        /// </summary>
+        public static SqlRunResult RunWithResults(string connectionString, IReadOnlyList<string> batches, bool commit)
+        {
+            var result = new SqlRunResult { BatchCount = batches.Count, Committed = commit };
+            using var connection = new SqlConnection(connectionString);
+            connection.Open();
+            using var transaction = connection.BeginTransaction();
+
+            for (int n = 0; n < batches.Count; n++)
+            {
+                try
+                {
+                    using var command = new SqlCommand(batches[n], connection, transaction);
+                    using var reader = command.ExecuteReader();
+                    do
+                    {
+                        if (reader.FieldCount <= 0) continue;   // INSERT · UPDATE 등은 결과 집합이 없다
+                        var set = new SqlResultSet { BatchNo = n + 1 };
+                        for (int c = 0; c < reader.FieldCount; c++) set.Columns.Add(reader.GetName(c));
+                        while (reader.Read())
+                        {
+                            if (set.Rows.Count >= MaxRowsPerSet) { set.Truncated = true; break; }
+                            var row = new string?[reader.FieldCount];
+                            for (int c = 0; c < row.Length; c++)
+                                row[c] = reader.IsDBNull(c) ? null : Convert.ToString(reader.GetValue(c), System.Globalization.CultureInfo.InvariantCulture);
+                            set.Rows.Add(row);
+                        }
+                        result.Sets.Add(set);
+                    } while (reader.NextResult());
+                    reader.Close();
+                    result.Affected += Math.Max(0, reader.RecordsAffected);
+                }
+                catch (Exception ex) when (ex is SqlException || ex is InvalidOperationException)
+                {
+                    throw new SqlBatchException(n + 1, batches.Count, ex);
+                }
+            }
+
+            try
+            {
+                if (commit) transaction.Commit(); else transaction.Rollback();
+            }
+            catch (Exception ex) when (ex is SqlException || ex is InvalidOperationException)
+            {
+                throw new SqlBatchException(batches.Count, batches.Count, ex);
+            }
+            return result;
         }
 
         // 여는 문자부터 닫는 문자 다음 위치까지. 겹쳐 쓴 닫는 문자('' · ]])는 글자로 본다

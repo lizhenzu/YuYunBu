@@ -593,5 +593,10 @@ namespace BulletinBoard.DataAccessLayer
         {
             return DataAccessModule.executeBatches(batches);
         }
+
+        public SqlRunResult CreateBulkQuizWithResults(IReadOnlyList<string> batches, bool commit)
+        {
+            return DataAccessModule.executeBatchesWithResults(batches, commit);
+        }
     }
 }
