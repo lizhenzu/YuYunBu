@@ -511,6 +511,12 @@ def _bead():
     d.ellipse((2 + r, 2 + r, 2 + r * 2.4, 2 + r * 2.4), fill=(240, 242, 245, 255))
     return im.resize((2 * r + 2, 2 * r + 2), Image.LANCZOS)
 
+def end_photo(q):
+    """엔딩 단체 사진 3장을 연속 촬영처럼 0.5초 간격으로 넘김 (음악 박자와 맞음). 마지막은 3번에서 멈춤."""
+    if q < 0.9: return 101
+    k = int((q - 0.9) / 0.5)
+    return [102, 103, 101, 102, 103][k] if k < 5 else 103
+
 def s_end(c, t, d):
     c[:] = BG
     a, b = tags()
@@ -526,13 +532,15 @@ def s_end(c, t, d):
         return
     q = t - 6.0
     confetti(c, q)
-    img, fb = photo(102); ph_h = S(330); s = ph_h / img.shape[0]; ph_w = int(img.shape[1] * s)
+    no = end_photo(q); img, fb = photo(no); ph_h = S(330); s = ph_h / img.shape[0]; ph_w = int(img.shape[1] * s)
     def card():
         p = cv2.resize(img, (ph_w, ph_h), interpolation=cv2.INTER_AREA).astype(np.uint8)
         m = S(12); bt = S(46); cd = Image.new('RGBA', (ph_w + 2 * m, ph_h + m + bt), WHITE + (255,))
         cd.paste(Image.fromarray(p), (m, m)); bake(cd, '사랑하는 유년부와 함께', FG, S(28), NAVY, cd.width / 2, ph_h + m + bt / 2)
         return mk(shadowed(cd, S(3)))
-    sp = cached('endcard', card)
+    sp = cached(('endcard', no), card)
+    if 0.9 <= q < 3.4 and (q - 0.9) % 0.5 < 0.06:      # 연속 촬영 느낌: 컷이 바뀔 때 번쩍
+        c += (255 - c) * (1 - ((q - 0.9) % 0.5) / 0.06) * 0.3
     put(c, sp, W / 2, S(200), 0.8 + 0.2 * eob(q / 0.8), -2, cl(q / 0.3))
     q2 = (q - 0.9) / 0.5
     if q2 > 0:   # 선생님 표시: 원 + 이름표
@@ -583,7 +591,7 @@ if MODE == 'board':
              (6, 3.0, '군번줄'), (6, 9.0, '엔딩: 단체 사진 + 선생님 표시'), (6, 12.5, '엔딩 마무리')]
     tw, th, cols = 480, 270, 3; rows = (len(picks) + cols - 1) // cols
     sheet = Image.new('RGB', (cols * (tw + 24) + 24, 90 + rows * (th + 64)), (250, 244, 230)); d = ImageDraw.Draw(sheet)
-    d.text((24, 30), f'스토리보드 v9 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
+    d.text((24, 30), f'스토리보드 v10 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
     for n, (si, lt, lab) in enumerate(picks):
         t = STARTS[si] + lt; im = Image.fromarray(render(t)).resize((tw, th), Image.LANCZOS)
         x = 24 + (n % cols) * (tw + 24); y = 90 + (n // cols) * (th + 64); sheet.paste(im, (x, y))
