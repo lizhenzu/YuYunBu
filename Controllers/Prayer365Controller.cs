@@ -23,7 +23,9 @@ public class Prayer365Controller : Controller
     public Prayer365Controller(IPrayer365Service svc) => _svc = svc;
 
     // 2026-10-11: 기도 관리자 = 로그인 아이디 "Basic" · "SuperAdmin" 두 계정 (역할은 보지 않는다 — PrayManagerHelper)
-    private bool IsStaff => PrayManagerHelper.IsPrayManager(User);
+    //   ⚠ 임시 (2026-12-16): Cfg.OpenAccess = true 이면 로그인하지 않은 누구나 관리자처럼 쓴다 (TEMP-OPEN 표시를 찾아 복구)
+    private bool IsRealManager => PrayManagerHelper.IsPrayManager(User);   // 진짜 관리자 — 조회 수 제외 판단에만 쓴다
+    private bool IsStaff => Cfg.OpenAccess || PrayManagerHelper.IsPrayManager(User);
 
     // ── 오늘의 기도 ─────────────────────────────────────────
     [HttpGet]
@@ -78,15 +80,15 @@ public class Prayer365Controller : Controller
         }
 
         // 관리자 참여자 요약 — SuperAdmin 역할 · Basic 아이디에게만 (2026-10-18 홈 카드에서 옮김)
-        if (PrayManagerHelper.CanSeePrayParticipants(User))
+        if (Cfg.OpenAccess || PrayManagerHelper.CanSeePrayParticipants(User))   // TEMP-OPEN: 임시로 누구나
         {
             try { vm.Participants = Prayer365ParticipantsVM.Build(await _svc.GetAllPrayDaysAsync(), today, "recent"); }
             catch { vm.Participants = null; }   // 기록 표 문제면 그 줄만 빼고 기도문은 그대로
         }
 
         // 조회 수 — 기도 관리자("Basic" · "SuperAdmin" 계정)는 관리자 보기든 일반 보기든 세지 않는다 (2026-10-11)
-        bool noCount = IsStaff;
-        if (vm.Item != null && !(IsStaff && !userView) && !noCount)
+        bool noCount = IsRealManager;   // TEMP-OPEN: IsStaff 는 임시로 누구나 true 라서 진짜 관리자 계정으로 판단한다
+        if (vm.Item != null && !(IsRealManager && !userView) && !noCount)
         {
             try { vm.Item.ViewCount = await _svc.AddViewAsync(md!, today); }
             catch { /* 조회 수 실패로 기도문을 막지 않는다 */ }
@@ -142,10 +144,10 @@ public class Prayer365Controller : Controller
 
     // ── 관리 : 기도 참여자 (365 기도 화면 맨 아래 관리자 줄) — 기도 관리자 + SuperAdmin 역할 · Basic 아이디 ─────
     [HttpGet]
-    [Authorize]
+    // [Authorize]   // TEMP-OPEN 2026-12-16 — 임시로 로그인 확인 끔 (복구: 주석 해제)
     public async Task<IActionResult> Participants(string? sort)
     {
-        if (!IsStaff && !PrayManagerHelper.CanSeePrayParticipants(User)) return RedirectToAction(nameof(Index));
+        if (!Cfg.OpenAccess && !IsStaff && !PrayManagerHelper.CanSeePrayParticipants(User)) return RedirectToAction(nameof(Index));   // TEMP-OPEN
         var rows = await _svc.GetAllPrayDaysAsync();
         var vm = Prayer365ParticipantsVM.Build(rows, DateHelper.GetKoreaToday(), sort ?? "recent");
         // 아이디 옆에 이름 (2026-10-19) — 이름을 못 읽어도 목록은 그대로
@@ -161,7 +163,7 @@ public class Prayer365Controller : Controller
 
     // ── 관리 : 365일 달력판 ─────────────────────────────────
     [HttpGet]
-    [Authorize]
+    // [Authorize]   // TEMP-OPEN 2026-12-16 — 임시로 로그인 확인 끔 (복구: 주석 해제)
     public async Task<IActionResult> Admin(string? f, string? q)
     {
         if (!IsStaff) return RedirectToAction(nameof(Index));
@@ -178,7 +180,7 @@ public class Prayer365Controller : Controller
 
     // ── 관리 : 확인 · 오타 수정 ─────────────────────────────
     [HttpGet]
-    [Authorize]
+    // [Authorize]   // TEMP-OPEN 2026-12-16 — 임시로 로그인 확인 끔 (복구: 주석 해제)
     public async Task<IActionResult> Edit(string? md)
     {
         if (!IsStaff) return RedirectToAction(nameof(Index));
@@ -192,7 +194,7 @@ public class Prayer365Controller : Controller
     }
 
     [HttpPost]
-    [Authorize]
+    // [Authorize]   // TEMP-OPEN 2026-12-16 — 임시로 로그인 확인 끔 (복구: 주석 해제)
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit(string md, string? title, string? verseRef, string? verseText, string? body, bool isReviewed)
     {

@@ -22,6 +22,12 @@ namespace BulletinBoard.Models.Prayer365
         /// </summary>
         public const bool   StaffOnly  = false;
 
+        /// <summary>
+        ///  ⚠ 임시 (2026-12-16 사용자 요청) — true = 로그인하지 않은 누구나 관리자 기능(기도문 수정 · 365일 관리판 · 참여자 목록)을 쓴다.
+        ///  나중에 복구: 이 값을 false 로 + Prayer365Controller.cs 의 "TEMP-OPEN" 줄(주석 처리한 [Authorize])을 되살린다.
+        /// </summary>
+        public const bool   OpenAccess = true;
+
         public static readonly int[] MonthLen = { 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
 
         public static string Md(int month, int day) => $"{month:00}{day:00}";
