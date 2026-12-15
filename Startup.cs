@@ -152,6 +152,7 @@ namespace BulletinBoard
             // 앨범/파일/공지/밴드
             services.AddScoped<IAlbumService, AlbumService>();
             services.AddScoped<IFileStorage, LocalFileStorage>();
+            services.AddScoped<IKidPhotoRequestService, KidPhotoRequestService>();   // 2026 아이 사진 다운로드 신청
             services.AddScoped<IZipService, ZipService>();
             services.AddScoped<INoticeService, NoticeService>();
             services.AddScoped<IBandBoardService, BandBoardService>();
