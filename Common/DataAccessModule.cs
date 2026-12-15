@@ -140,6 +140,13 @@ namespace BulletinBoard.Common
             return SqlBatchRunner.Run(connectionString, batches);
         }
 
+        /// <summary>executeBatches 와 같지만 SELECT 결과 행도 돌려준다. commit=false 면 시험 실행(모두 되돌림)</summary>
+        public static SqlRunResult executeBatchesWithResults(IReadOnlyList<string> batches, bool commit)
+        {
+            string connectionString = ConstatsCommon.timeDifference16 == 16 ? connectionString_Server : connectionString_Local;
+            return SqlBatchRunner.RunWithResults(connectionString, batches, commit);
+        }
+
         public static int executeNonQuery(string sql, List<SqlParameter> parameters)
         {
             string connectionString = connectionString_Local;

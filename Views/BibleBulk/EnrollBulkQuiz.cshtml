@@ -29,7 +29,16 @@
                  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; line-height: 1.7; color: var(--ink);
                  resize: vertical; white-space: pre; overflow: auto; }
         .sq-in:focus { outline: 0; background: #fff; box-shadow: inset 0 0 0 2px var(--blue); }
-        .sq-btns { grid-template-columns: 1fr 2fr; }
+        .sq-btns { grid-template-columns: 1fr 1fr 1.4fr; }
+        .sq-res { margin-top: 20px; }
+        .sq-res h3 { margin: 18px 0 6px; font-size: 14px; font-weight: 800; color: var(--ink); }
+        .sq-res h3 small { font-weight: 500; color: var(--dim2); margin-left: 6px; }
+        .sq-wrap { overflow: auto; max-height: 60vh; border-radius: 12px; background: var(--grey); }
+        .sq-tbl { border-collapse: collapse; font-size: 12px; white-space: nowrap; min-width: 100%; }
+        .sq-tbl th, .sq-tbl td { padding: 7px 10px; text-align: left; border-bottom: 1px solid #E5E8EB; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+        .sq-tbl th { position: sticky; top: 0; background: #EEF1F4; font-weight: 800; color: var(--ink); }
+        .sq-tbl td.nul { color: #9AA3AE; font-style: italic; }
+        .sq-note { margin-top: 6px; font-size: 12px; color: var(--dim2); }
         .sq-msg { margin-top: 12px; padding: 11px 14px; border-radius: 14px; font-size: 13px; line-height: 1.6; background: #EAF7EF; color: #15803D; word-break: break-word; }
         .sq-msg.err { background: #FDECEC; color: #B42318; }
     </style>
@@ -54,6 +63,14 @@
         <div class="sq-msg">@TempData["BulkSqlOk"]</div>
     }
 
+    @if (ViewBag.BulkRun is BulletinBoard.Common.SqlRunResult run)
+    {
+        <div class="sq-msg">
+            @(run.Committed ? "저장했어요." : "시험 실행이에요 — 아무것도 저장하지 않고 모두 되돌렸어요.")
+            @run.BatchCount 개 묶음 실행 · 바뀐 행 @run.Affected 개 · 결과 표 @run.Sets.Count 개
+        </div>
+    }
+
     <form asp-action="CreateBulkQuiz" method="post">
         <label class="sq-lbl" for="SQLs"><b>SQL 문장</b><span id="sqCnt">0줄</span></label>
         <textarea id="SQLs" name="SQLs" class="sq-in" spellcheck="false" autofocus>@Model?.SQLs</textarea>
@@ -61,9 +78,33 @@
 
         <div class="qb-btns sq-btns">
             <button type="button" class="qb-btn g" id="sqClear">지우기</button>
-            <button type="submit" class="qb-btn p">실행하고 저장</button>
+            <button type="submit" name="mode" value="test" class="qb-btn g" title="실행해서 결과만 보고 모두 되돌려요">실행만 (저장 안 함)</button>
+            <button type="submit" name="mode" value="save" class="qb-btn p">실행하고 저장</button>
         </div>
     </form>
+
+    @if (ViewBag.BulkRun is BulletinBoard.Common.SqlRunResult res && res.Sets.Count > 0)
+    {
+        <div class="sq-res">
+            <div class="qb-sec">실행 결과</div>
+            @foreach (var set in res.Sets)
+            {
+                <h3>@(set.BatchNo)번째 묶음<small>@(set.Rows.Count)행@(set.Truncated ? " · 앞 " + BulletinBoard.Common.SqlBatchRunner.MaxRowsPerSet + "행만 표시" : "")</small></h3>
+                <div class="sq-wrap">
+                    <table class="sq-tbl">
+                        <thead><tr>@foreach (var col in set.Columns) { <th>@col</th> }</tr></thead>
+                        <tbody>
+                        @foreach (var row in set.Rows)
+                        {
+                            <tr>@foreach (var cell in row) { if (cell == null) { <td class="nul">NULL</td> } else { <td title="@cell">@cell</td> } }</tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+                @if (set.Rows.Count == 0) { <div class="sq-note">결과 행이 없어요.</div> }
+            }
+        </div>
+    }
 
     <div class="qb-sec">이어서 하기</div>
     <a class="qb-row" href="/Admin/Index">
