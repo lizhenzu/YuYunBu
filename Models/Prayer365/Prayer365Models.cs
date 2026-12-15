@@ -17,10 +17,10 @@ namespace BulletinBoard.Models.Prayer365
         public const int    TotalDays  = 366;   // 2/29 포함
 
         /// <summary>
-        ///  true = 관리자만 볼 수 있다 (2026-09-27 — 한치호 목사님 · 출판사 허락 전).
-        ///  허락을 받으면 false 로 바꾸면 누구나 본다.
+        ///  true = 로그인한 회원만 볼 수 있다 (2026-09-27 — 한치호 목사님 · 출판사 허락 전).
+        ///  false = 누구나 본다 (로그인 확인 없음).  2026-12-16 사용자 요청으로 false 로 바꿈 — 다시 막으려면 true.
         /// </summary>
-        public const bool   StaffOnly  = true;
+        public const bool   StaffOnly  = false;
 
         public static readonly int[] MonthLen = { 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
 
