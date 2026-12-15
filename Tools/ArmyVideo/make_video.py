@@ -207,7 +207,7 @@ def notice_card():
         d.rectangle((S(16), S(16), w - S(16), h - S(16)), outline=NAVY + (120,), width=S(1))
         bake(im, '입 영 통 지 서', FJ, S(44), NAVY, w / 2, S(64))
         d.line((S(60), S(104), w - S(60), S(104)), fill=NAVY + (180,), width=S(2))
-        rows = [('성    명', f'{NAME} 선생님'), ('소    속', '유년부 교사'), ('입 영 일', '곧 입대합니다'), ('임    무', '건강하게 다녀오기!')]
+        rows = [('성    명', f'{NAME} 선생님'), ('소    속', '유년부 교사'), ('입 영 일', '2026년 12월 21일'), ('임    무', '건강하게 다녀오기!')]
         for i, (a, b) in enumerate(rows):
             y = S(150) + i * S(54)
             bake(im, a, FJ, S(26), mix(NAVY, WHITE, 0.25), S(70), y, anchor='l')
@@ -584,7 +584,7 @@ if MODE == 'board':
              (6, 3.0, '군번줄'), (6, 9.0, '엔딩: 단체 사진 + 선생님 표시'), (6, 12.5, '엔딩 마무리')]
     tw, th, cols = 480, 270, 3; rows = (len(picks) + cols - 1) // cols
     sheet = Image.new('RGB', (cols * (tw + 24) + 24, 90 + rows * (th + 64)), (250, 244, 230)); d = ImageDraw.Draw(sheet)
-    d.text((24, 30), f'스토리보드 v6 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
+    d.text((24, 30), f'스토리보드 v7 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
     for n, (si, lt, lab) in enumerate(picks):
         t = STARTS[si] + lt; im = Image.fromarray(render(t)).resize((tw, th), Image.LANCZOS)
         x = 24 + (n % cols) * (tw + 24); y = 90 + (n // cols) * (th + 64); sheet.paste(im, (x, y))
