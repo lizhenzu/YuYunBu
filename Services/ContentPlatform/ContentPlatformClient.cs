@@ -1,6 +1,7 @@
 // Services/ContentPlatform/ContentPlatformClient.cs
 using BibleReadingThrough.Data;
 using BulletinBoard.Models;
+using BulletinBoard.Models.Prayer365;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using System;
@@ -36,6 +37,8 @@ namespace BulletinBoard.Services.ContentPlatform
         Task<ContentPushResult> PushQuizAsync(QuestionTypeData quiz);
         Task<ContentPushResult> PushWordAsync(TodayWordToRead word);
         Task<ContentPushResult> PushClipsAsync(JuManNaSegDay day);
+        /// <summary>365축복기도 하루치 기도문 (PUT /api/platform/prayers365/{MMdd})</summary>
+        Task<ContentPushResult> PushPrayerAsync(Prayer365Item item);
     }
 
     /// <summary>
@@ -181,6 +184,30 @@ namespace BulletinBoard.Services.ContentPlatform
                 publish      = true
             };
             return await SendAsync($"words/{date}", date, body);
+        }
+
+        // ─────────────────────────── 365축복기도 ───────────────────────────
+
+        public Task<ContentPushResult> PushPrayerAsync(Prayer365Item item)
+        {
+            var md = item.MonthDay;
+            if (!Prayer365Config.TryParse(md, out _, out _))
+                return Task.FromResult(Skip(md, "날짜(월일)가 올바르지 않아요."));
+            if (string.IsNullOrWhiteSpace(item.Title))
+                return Task.FromResult(Skip(md, "기도문 제목이 비어 있어요."));
+            if (string.IsNullOrWhiteSpace(item.Body))
+                return Task.FromResult(Skip(md, "기도문 본문이 비어 있어요."));
+
+            // 말씀 칸은 비어 있으면 아예 보내지 않는다. 항상 덮어쓴다
+            var body = new
+            {
+                title      = item.Title.Trim(),
+                verseRef   = Clean(item.VerseRef, ""),
+                verseText  = Clean(item.VerseText, ""),
+                body       = item.Body.Replace("\r\n", "\n").Trim(),
+                isReviewed = item.IsReviewed
+            };
+            return SendAsync($"prayers365/{md}", md, body);
         }
 
         private async Task<bool> VerseExistsAsync(int book, int chapter, int verse)

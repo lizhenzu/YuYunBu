@@ -1,6 +1,7 @@
 using BulletinBoard.Enums;
 using BulletinBoard.Helpers;
 using BulletinBoard.Models.Prayer365;
+using BulletinBoard.Services.ContentPlatform;
 using BulletinBoard.Services.Prayer365;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -20,7 +21,8 @@ namespace BulletinBoard.Controllers;
 public class Prayer365Controller : Controller
 {
     private readonly IPrayer365Service _svc;
-    public Prayer365Controller(IPrayer365Service svc) => _svc = svc;
+    private readonly IContentPlatformClient _contentPlatform;
+    public Prayer365Controller(IPrayer365Service svc, IContentPlatformClient contentPlatform) { _svc = svc; _contentPlatform = contentPlatform; }
 
     // 2026-10-11: 기도 관리자 = 로그인 아이디 "Basic" · "SuperAdmin" 두 계정 (역할은 보지 않는다 — PrayManagerHelper)
     //   ⚠ 임시 (2026-12-16): Cfg.OpenAccess = true 이면 로그인하지 않은 누구나 관리자처럼 쓴다 (TEMP-OPEN 표시를 찾아 복구)
@@ -185,6 +187,7 @@ public class Prayer365Controller : Controller
     {
         if (!IsStaff) return RedirectToAction(nameof(Index));
         if (!Cfg.TryParse(md, out _, out _)) md = Cfg.Md(DateHelper.GetKoreaToday());
+        ViewBag.CanPushChallenge = IsRealManager && _contentPlatform.IsConfigured;   // [챌린지 방으로 보내기] — 진짜 관리자 + 플랫폼 키가 있을 때만
         return View(new Prayer365EditVM
         {
             MonthDay = md!,
@@ -222,6 +225,24 @@ public class Prayer365Controller : Controller
         BulletinBoard.Helpers.HomeCacheHelper.InvalidatePrayer365Title(HttpContext, md);   // 홈 카드 제목 바로 반영
         TempData["P365Toast"] = $"{Cfg.Label(md)} 기도문을 저장했어요.";
         return RedirectToAction(nameof(Edit), new { md });
+    }
+
+    /// <summary>
+    ///  저장된 이 날 기도문을 "도전!!! 성경말씀" 챌린지 방으로 보낸다 (PUT /api/platform/prayers365/{MMdd}, 같은 날은 덮어씀).
+    ///  TEMP-OPEN 과 상관없이 진짜 관리자(Basic · SuperAdmin)만 — 바깥 사이트의 기도문을 바꾸므로.
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> PushToChallenge(string md)
+    {
+        if (!IsRealManager) return StatusCode(403, new ContentPushResult { Date = md ?? "", Message = "관리자만 보낼 수 있어요." });
+        if (!Cfg.TryParse(md, out _, out _)) return BadRequest(new ContentPushResult { Date = md ?? "", Message = "날짜(월일)가 올바르지 않아요." });
+        if (!_contentPlatform.IsConfigured)
+            return Json(new ContentPushResult { Date = md, Skipped = true, Message = "플랫폼 주소(QuizPlatform:BaseUrl)나 API 키(CONTENT_API_KEY)가 설정되지 않았어요." });
+
+        var item = await _svc.GetAsync(md);
+        if (item == null) return Json(new ContentPushResult { Date = md, Skipped = true, Message = "저장된 기도문이 없어요. 먼저 기도문을 넣어 주세요." });
+        return Json(await _contentPlatform.PushPrayerAsync(item));
     }
 
     private static string Trim(string? s, int max)
