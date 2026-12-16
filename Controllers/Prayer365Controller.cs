@@ -1,6 +1,7 @@
 using BulletinBoard.Enums;
 using BulletinBoard.Helpers;
 using BulletinBoard.Models.Prayer365;
+using BulletinBoard.Services.ContentPlatform;
 using BulletinBoard.Services.Prayer365;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -20,10 +21,21 @@ namespace BulletinBoard.Controllers;
 public class Prayer365Controller : Controller
 {
     private readonly IPrayer365Service _svc;
-    public Prayer365Controller(IPrayer365Service svc) => _svc = svc;
+    private readonly IContentPlatformClient _contentPlatform;
+    public Prayer365Controller(IPrayer365Service svc, IContentPlatformClient contentPlatform) { _svc = svc; _contentPlatform = contentPlatform; }
 
     // 2026-10-11: 기도 관리자 = 로그인 아이디 "Basic" · "SuperAdmin" 두 계정 (역할은 보지 않는다 — PrayManagerHelper)
-    private bool IsStaff => PrayManagerHelper.IsPrayManager(User);
+    //   ⚠ 임시 (2026-12-16): Cfg.OpenAccess = true 이면 로그인하지 않은 누구나 관리자처럼 쓴다 (TEMP-OPEN 표시를 찾아 복구)
+    private bool IsRealManager => PrayManagerHelper.IsPrayManager(User);   // 진짜 관리자 — 조회 수 제외 판단에만 쓴다
+    // 챌린지 방으로 보내기 권한 — 기도 관리자(Basic · SuperAdmin 아이디) 또는 SuperAdmin 역할 (바깥 사이트의 기도문을 바꾸므로 TEMP-OPEN 과 상관없이 로그인 필수)
+    private bool CanPush => IsRealManager || (User.Identity?.IsAuthenticated == true && User.IsInRole("SuperAdmin"));
+    /// <summary>화면에 알려 줄 보내기 불가 이유 (null = 보낼 수 있음)</summary>
+    private string? PushBlockedReason =>
+        User.Identity?.IsAuthenticated != true ? "로그인하지 않았어요. 관리자 계정(Basic · SuperAdmin)으로 로그인하세요."
+        : !CanPush ? "이 계정(" + User.Identity!.Name + ")은 보낼 수 없어요. Basic 또는 SuperAdmin 계정으로 로그인하세요."
+        : !_contentPlatform.IsConfigured ? "서버에 플랫폼 주소(QuizPlatform:BaseUrl)나 API 키(CONTENT_API_KEY)가 설정되지 않았어요."
+        : null;
+    private bool IsStaff => Cfg.OpenAccess || PrayManagerHelper.IsPrayManager(User);
 
     // ── 오늘의 기도 ─────────────────────────────────────────
     [HttpGet]
@@ -58,6 +70,13 @@ public class Prayer365Controller : Controller
             SignedIn = User.Identity?.IsAuthenticated == true,
         };
 
+        // 쉬운 글 비교 — 관리자 보기에서만 백업 표의 원래 기도문을 아래에 함께 보여 준다
+        if (vm.Item != null && IsStaff && !userView)
+        {
+            try { vm.Backup = await _svc.GetBackupAsync(md!); }
+            catch { vm.Backup = null; }   // 백업 표 문제로 기도문을 막지 않는다
+        }
+
         // 오늘 기도 했어요 — 로그인한 사람은 개인별 기록으로 이미 눌렀는지 본다 (다른 기기에서 눌러도 같게)
         if (vm.Item != null && User.Identity?.IsAuthenticated == true && !string.IsNullOrEmpty(User.Identity.Name))
         {
@@ -71,15 +90,15 @@ public class Prayer365Controller : Controller
         }
 
         // 관리자 참여자 요약 — SuperAdmin 역할 · Basic 아이디에게만 (2026-10-18 홈 카드에서 옮김)
-        if (PrayManagerHelper.CanSeePrayParticipants(User))
+        if (Cfg.OpenAccess || PrayManagerHelper.CanSeePrayParticipants(User))   // TEMP-OPEN: 임시로 누구나
         {
             try { vm.Participants = Prayer365ParticipantsVM.Build(await _svc.GetAllPrayDaysAsync(), today, "recent"); }
             catch { vm.Participants = null; }   // 기록 표 문제면 그 줄만 빼고 기도문은 그대로
         }
 
         // 조회 수 — 기도 관리자("Basic" · "SuperAdmin" 계정)는 관리자 보기든 일반 보기든 세지 않는다 (2026-10-11)
-        bool noCount = IsStaff;
-        if (vm.Item != null && !(IsStaff && !userView) && !noCount)
+        bool noCount = IsRealManager;   // TEMP-OPEN: IsStaff 는 임시로 누구나 true 라서 진짜 관리자 계정으로 판단한다
+        if (vm.Item != null && !(IsRealManager && !userView) && !noCount)
         {
             try { vm.Item.ViewCount = await _svc.AddViewAsync(md!, today); }
             catch { /* 조회 수 실패로 기도문을 막지 않는다 */ }
@@ -135,10 +154,10 @@ public class Prayer365Controller : Controller
 
     // ── 관리 : 기도 참여자 (365 기도 화면 맨 아래 관리자 줄) — 기도 관리자 + SuperAdmin 역할 · Basic 아이디 ─────
     [HttpGet]
-    [Authorize]
+    // [Authorize]   // TEMP-OPEN 2026-12-16 — 임시로 로그인 확인 끔 (복구: 주석 해제)
     public async Task<IActionResult> Participants(string? sort)
     {
-        if (!IsStaff && !PrayManagerHelper.CanSeePrayParticipants(User)) return RedirectToAction(nameof(Index));
+        if (!Cfg.OpenAccess && !IsStaff && !PrayManagerHelper.CanSeePrayParticipants(User)) return RedirectToAction(nameof(Index));   // TEMP-OPEN
         var rows = await _svc.GetAllPrayDaysAsync();
         var vm = Prayer365ParticipantsVM.Build(rows, DateHelper.GetKoreaToday(), sort ?? "recent");
         // 아이디 옆에 이름 (2026-10-19) — 이름을 못 읽어도 목록은 그대로
@@ -154,10 +173,11 @@ public class Prayer365Controller : Controller
 
     // ── 관리 : 365일 달력판 ─────────────────────────────────
     [HttpGet]
-    [Authorize]
+    // [Authorize]   // TEMP-OPEN 2026-12-16 — 임시로 로그인 확인 끔 (복구: 주석 해제)
     public async Task<IActionResult> Admin(string? f, string? q)
     {
         if (!IsStaff) return RedirectToAction(nameof(Index));
+        ViewBag.PushBlocked = PushBlockedReason;   // [전체 챌린지 방으로 보내기]
         var vm = new Prayer365AdminVM
         {
             Map     = await _svc.GetStatusMapAsync(),
@@ -171,11 +191,12 @@ public class Prayer365Controller : Controller
 
     // ── 관리 : 확인 · 오타 수정 ─────────────────────────────
     [HttpGet]
-    [Authorize]
+    // [Authorize]   // TEMP-OPEN 2026-12-16 — 임시로 로그인 확인 끔 (복구: 주석 해제)
     public async Task<IActionResult> Edit(string? md)
     {
         if (!IsStaff) return RedirectToAction(nameof(Index));
         if (!Cfg.TryParse(md, out _, out _)) md = Cfg.Md(DateHelper.GetKoreaToday());
+        ViewBag.PushBlocked = PushBlockedReason;   // [챌린지 방으로 보내기] — 진짜 관리자 + 플랫폼 키가 있을 때만
         return View(new Prayer365EditVM
         {
             MonthDay = md!,
@@ -185,7 +206,7 @@ public class Prayer365Controller : Controller
     }
 
     [HttpPost]
-    [Authorize]
+    // [Authorize]   // TEMP-OPEN 2026-12-16 — 임시로 로그인 확인 끔 (복구: 주석 해제)
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit(string md, string? title, string? verseRef, string? verseText, string? body, bool isReviewed)
     {
@@ -213,6 +234,24 @@ public class Prayer365Controller : Controller
         BulletinBoard.Helpers.HomeCacheHelper.InvalidatePrayer365Title(HttpContext, md);   // 홈 카드 제목 바로 반영
         TempData["P365Toast"] = $"{Cfg.Label(md)} 기도문을 저장했어요.";
         return RedirectToAction(nameof(Edit), new { md });
+    }
+
+    /// <summary>
+    ///  저장된 이 날 기도문을 "도전!!! 성경말씀" 챌린지 방으로 보낸다 (PUT /api/platform/prayers365/{MMdd}, 같은 날은 덮어씀).
+    ///  TEMP-OPEN 과 상관없이 진짜 관리자(Basic · SuperAdmin)만 — 바깥 사이트의 기도문을 바꾸므로.
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> PushToChallenge(string md)
+    {
+        if (!CanPush) return StatusCode(403, new ContentPushResult { Date = md ?? "", Message = "관리자만 보낼 수 있어요." });
+        if (!Cfg.TryParse(md, out _, out _)) return BadRequest(new ContentPushResult { Date = md ?? "", Message = "날짜(월일)가 올바르지 않아요." });
+        if (!_contentPlatform.IsConfigured)
+            return Json(new ContentPushResult { Date = md, Skipped = true, Message = "플랫폼 주소(QuizPlatform:BaseUrl)나 API 키(CONTENT_API_KEY)가 설정되지 않았어요." });
+
+        var item = await _svc.GetAsync(md);
+        if (item == null) return Json(new ContentPushResult { Date = md, Skipped = true, Message = "저장된 기도문이 없어요. 먼저 기도문을 넣어 주세요." });
+        return Json(await _contentPlatform.PushPrayerAsync(item));
     }
 
     private static string Trim(string? s, int max)

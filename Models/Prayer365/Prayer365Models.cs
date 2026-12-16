@@ -17,10 +17,16 @@ namespace BulletinBoard.Models.Prayer365
         public const int    TotalDays  = 366;   // 2/29 포함
 
         /// <summary>
-        ///  true = 관리자만 볼 수 있다 (2026-09-27 — 한치호 목사님 · 출판사 허락 전).
-        ///  허락을 받으면 false 로 바꾸면 누구나 본다.
+        ///  true = 로그인한 회원만 볼 수 있다 (2026-09-27 — 한치호 목사님 · 출판사 허락 전).
+        ///  false = 누구나 본다 (로그인 확인 없음).  2026-12-16 사용자 요청으로 false 로 바꿈 — 다시 막으려면 true.
         /// </summary>
-        public const bool   StaffOnly  = true;
+        public const bool   StaffOnly  = false;
+
+        /// <summary>
+        ///  ⚠ 임시 (2026-12-16 사용자 요청) — true = 로그인하지 않은 누구나 관리자 기능(기도문 수정 · 365일 관리판 · 참여자 목록)을 쓴다.
+        ///  나중에 복구: 이 값을 false 로 + Prayer365Controller.cs 의 "TEMP-OPEN" 줄(주석 처리한 [Authorize])을 되살린다.
+        /// </summary>
+        public const bool   OpenAccess = true;
 
         public static readonly int[] MonthLen = { 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
 
@@ -98,6 +104,8 @@ namespace BulletinBoard.Models.Prayer365
         public bool            IsToday  { get; set; }
         public DateTime        Today    { get; set; }
         public Prayer365Item?  Item     { get; set; }
+        /// <summary>백업 표의 원래 기도문 — 관리자 보기에서 쉬운 글과 비교할 때만 채운다 (없으면 null)</summary>
+        public Prayer365Item?  Backup   { get; set; }
         public bool            IsStaff  { get; set; }
         public bool            IsClosed { get; set; }   // StaffOnly 인데 관리자가 아님 — 기도문을 보여 주지 않는다
         /// <summary>홈 "자녀를 위한 365" 로 들어온 일반 보기 (?view=user) — 관리자여도 관리 버튼을 숨긴다 (2026-10-03)</summary>

@@ -220,17 +220,26 @@ namespace BulletinBoard.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> CreateBulkQuiz(BibleBulkQuiz param)
+        public async Task<IActionResult> CreateBulkQuiz(BibleBulkQuiz param, string? mode)
         {
             ManageeBulkInputBible manageeBulkInputBible = new ManageeBulkInputBible();
+            bool commit = !string.Equals(mode, "test", StringComparison.OrdinalIgnoreCase);
 
             try
             {
-                var (batchCount, affected) = manageeBulkInputBible.CreateBulkQuiz(param);
-                TempData["BulkSqlOk"] = batchCount == 0
-                    ? "실행할 SQL이 없어요."
-                    : $"{batchCount}개 묶음을 실행했어요. 바뀐 행 {affected}개.";
-                return RedirectToAction("EnrollBulkQuiz");
+                var run = manageeBulkInputBible.CreateBulkQuizWithResults(param, commit);
+
+                // 저장했고 보여 줄 결과 표가 없으면 예전처럼 새로 고침 — F5 로 같은 SQL 이 다시 실행되지 않게 한다
+                if (commit && run.Sets.Count == 0)
+                {
+                    TempData["BulkSqlOk"] = run.BatchCount == 0
+                        ? "실행할 SQL이 없어요."
+                        : $"{run.BatchCount}개 묶음을 실행했어요. 바뀐 행 {run.Affected}개.";
+                    return RedirectToAction("EnrollBulkQuiz");
+                }
+
+                ViewBag.BulkRun = run;
+                return View("EnrollBulkQuiz", param);
             }
             catch (SqlBatchException ex)
             {

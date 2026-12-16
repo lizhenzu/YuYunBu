@@ -109,11 +109,42 @@
                 <label class="chk"><input type="checkbox" name="isReviewed" value="true" @(it?.IsReviewed == true ? "checked" : "") /> 검수 완료 (오타 확인함)</label>
                 <div class="grp">
                     <a class="nb" href="/Prayer365?md=@Model.MonthDay" target="_blank" rel="noopener">미리 보기</a>
+                    @if (it != null)
+                    {
+                        <button class="nb gold" type="button" id="pPush" title="저장된 기도문을 챌린지 방으로 보내요(같은 날은 덮어써요)" @(ViewBag.PushBlocked != null ? "disabled" : "")>챌린지 방으로 보내기</button>
+                    }
                     <button class="nb pri" type="submit">저장</button>
                 </div>
             </div>
         </form>
+        @if (it != null)
+        {
+            <div class="hint" id="pPushMsg" aria-live="polite">챌린지 방으로 보내기는 <b>저장된</b> 기도문을 보내요. 고친 뒤에는 먼저 저장하세요.@(ViewBag.PushBlocked is string why ? " · 지금은 보낼 수 없어요: " + why : "")</div>
+        }
     </div>
 </div>
+@if (it != null && ViewBag.PushBlocked == null)
+{
+<script>
+(function () {
+    var b = document.getElementById('pPush'), m = document.getElementById('pPushMsg');
+    if (!b) return;
+    b.addEventListener('click', function () {
+        if (!confirm(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(label + " 기도문을 챌린지 방으로 보낼까요?\n(챌린지 방에 같은 날 기도문이 있으면 덮어써요)", new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })))) return;
+        b.disabled = true; m.textContent = '보내는 중…';
+        var f = document.querySelector('form.fm');
+        var body = new URLSearchParams({ md: '@Model.MonthDay', __RequestVerificationToken: f.querySelector('input[name=__RequestVerificationToken]').value });
+        fetch('/Prayer365/PushToChallenge', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body })
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                var detail = j.errors ? ' (' + Object.keys(j.errors).map(function (k) { return k + ': ' + j.errors[k]; }).join(', ') + ')' : '';
+                m.textContent = j.ok ? '챌린지 방에 ' + j.message + '.' : '보내지 못했어요 — ' + (j.message || '알 수 없는 오류') + detail;
+            })
+            .catch(function () { m.textContent = '보내지 못했어요 — 연결 오류'; })
+            .then(function () { b.disabled = false; });
+    });
+})();
+</script>
+}
 </body>
 </html>

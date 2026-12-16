@@ -194,6 +194,16 @@ namespace BulletinBoard.BusinessLayer
             return (batches.Count, controlBulkInputBible.CreateBulkQuiz(batches));
         }
 
+        /// <summary>SELECT 결과까지 돌려준다. commit=false 면 시험 실행(모두 되돌림)</summary>
+        public SqlRunResult CreateBulkQuizWithResults(BibleBulkQuiz param, bool commit)
+        {
+            var batches = SqlBatchRunner.Split(param.SQLs);
+            if (batches.Count == 0) return new SqlRunResult { Committed = commit };
+
+            ControlBulkInputBible controlBulkInputBible = new ControlBulkInputBible();
+            return controlBulkInputBible.CreateBulkQuizWithResults(batches, commit);
+        }
+
     
         //public void UpdatePrayPhrase(PrayPhrase PrayPhrase)
         //{
