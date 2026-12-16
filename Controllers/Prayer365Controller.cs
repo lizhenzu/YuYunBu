@@ -27,6 +27,14 @@ public class Prayer365Controller : Controller
     // 2026-10-11: 기도 관리자 = 로그인 아이디 "Basic" · "SuperAdmin" 두 계정 (역할은 보지 않는다 — PrayManagerHelper)
     //   ⚠ 임시 (2026-12-16): Cfg.OpenAccess = true 이면 로그인하지 않은 누구나 관리자처럼 쓴다 (TEMP-OPEN 표시를 찾아 복구)
     private bool IsRealManager => PrayManagerHelper.IsPrayManager(User);   // 진짜 관리자 — 조회 수 제외 판단에만 쓴다
+    // 챌린지 방으로 보내기 권한 — 기도 관리자(Basic · SuperAdmin 아이디) 또는 SuperAdmin 역할 (바깥 사이트의 기도문을 바꾸므로 TEMP-OPEN 과 상관없이 로그인 필수)
+    private bool CanPush => IsRealManager || (User.Identity?.IsAuthenticated == true && User.IsInRole("SuperAdmin"));
+    /// <summary>화면에 알려 줄 보내기 불가 이유 (null = 보낼 수 있음)</summary>
+    private string? PushBlockedReason =>
+        User.Identity?.IsAuthenticated != true ? "로그인하지 않았어요. 관리자 계정(Basic · SuperAdmin)으로 로그인하세요."
+        : !CanPush ? "이 계정(" + User.Identity!.Name + ")은 보낼 수 없어요. Basic 또는 SuperAdmin 계정으로 로그인하세요."
+        : !_contentPlatform.IsConfigured ? "서버에 플랫폼 주소(QuizPlatform:BaseUrl)나 API 키(CONTENT_API_KEY)가 설정되지 않았어요."
+        : null;
     private bool IsStaff => Cfg.OpenAccess || PrayManagerHelper.IsPrayManager(User);
 
     // ── 오늘의 기도 ─────────────────────────────────────────
@@ -169,7 +177,7 @@ public class Prayer365Controller : Controller
     public async Task<IActionResult> Admin(string? f, string? q)
     {
         if (!IsStaff) return RedirectToAction(nameof(Index));
-        ViewBag.CanPushChallenge = IsRealManager && _contentPlatform.IsConfigured;   // [전체 챌린지 방으로 보내기]
+        ViewBag.PushBlocked = PushBlockedReason;   // [전체 챌린지 방으로 보내기]
         var vm = new Prayer365AdminVM
         {
             Map     = await _svc.GetStatusMapAsync(),
@@ -188,7 +196,7 @@ public class Prayer365Controller : Controller
     {
         if (!IsStaff) return RedirectToAction(nameof(Index));
         if (!Cfg.TryParse(md, out _, out _)) md = Cfg.Md(DateHelper.GetKoreaToday());
-        ViewBag.CanPushChallenge = IsRealManager && _contentPlatform.IsConfigured;   // [챌린지 방으로 보내기] — 진짜 관리자 + 플랫폼 키가 있을 때만
+        ViewBag.PushBlocked = PushBlockedReason;   // [챌린지 방으로 보내기] — 진짜 관리자 + 플랫폼 키가 있을 때만
         return View(new Prayer365EditVM
         {
             MonthDay = md!,
@@ -236,7 +244,7 @@ public class Prayer365Controller : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> PushToChallenge(string md)
     {
-        if (!IsRealManager) return StatusCode(403, new ContentPushResult { Date = md ?? "", Message = "관리자만 보낼 수 있어요." });
+        if (!CanPush) return StatusCode(403, new ContentPushResult { Date = md ?? "", Message = "관리자만 보낼 수 있어요." });
         if (!Cfg.TryParse(md, out _, out _)) return BadRequest(new ContentPushResult { Date = md ?? "", Message = "날짜(월일)가 올바르지 않아요." });
         if (!_contentPlatform.IsConfigured)
             return Json(new ContentPushResult { Date = md, Skipped = true, Message = "플랫폼 주소(QuizPlatform:BaseUrl)나 API 키(CONTENT_API_KEY)가 설정되지 않았어요." });
