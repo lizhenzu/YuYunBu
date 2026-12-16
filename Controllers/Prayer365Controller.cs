@@ -169,6 +169,7 @@ public class Prayer365Controller : Controller
     public async Task<IActionResult> Admin(string? f, string? q)
     {
         if (!IsStaff) return RedirectToAction(nameof(Index));
+        ViewBag.CanPushChallenge = IsRealManager && _contentPlatform.IsConfigured;   // [전체 챌린지 방으로 보내기]
         var vm = new Prayer365AdminVM
         {
             Map     = await _svc.GetStatusMapAsync(),

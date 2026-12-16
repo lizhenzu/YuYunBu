@@ -133,6 +133,18 @@
         }
     </div>
 
+    @if (ViewBag.CanPushChallenge == true)
+    {
+        <form id="pAllForm" style="margin:14px 0;padding:12px 14px;border-radius:12px;background:var(--soft)" onsubmit="return false">
+            @Html.AntiForgeryToken()
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+                <button class="nb gold" type="button" id="pAllBtn">전체 챌린지 방으로 보내기</button>
+                <label class="chk" style="font-size:13px"><input type="checkbox" id="pAllRev" /> 검수 완료한 날만</label>
+                <span id="pAllMsg" aria-live="polite" style="font-size:12.5px;color:var(--dim2)">입력된 날을 하루씩 차례로 보내요. 같은 날은 덮어써요.</span>
+            </div>
+        </form>
+    }
+
     <div class="legend"><span><i class="ok"></i>검수 완료</span><span><i class="chk"></i>입력됨 · 검수할 것</span><span><i></i>빈 날</span><span><i class="td"></i>오늘</span><span>· 칸을 누르면 편집</span></div>
 
     <div class="note">
@@ -141,5 +153,41 @@
         출처 : @Cfg.Author 지음, 「@Cfg.BookTitle」, @Cfg.Publisher
     </div>
 </div>
+@if (ViewBag.CanPushChallenge == true)
+{
+    var pushDays = Model.Map.Values.OrderBy(x => x.MonthDay).Select(x => new { md = x.MonthDay, rev = x.IsReviewed }).ToList();
+<script>
+(function () {
+    var all = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(pushDays));
+    var btn = document.getElementById('pAllBtn'), msg = document.getElementById('pAllMsg');
+    var token = document.querySelector('#pAllForm input[name=__RequestVerificationToken]').value;
+    var running = false;
+    btn.addEventListener('click', async function () {
+        if (running) return;
+        var onlyRev = document.getElementById('pAllRev').checked;
+        var days = all.filter(function (d) { return !onlyRev || d.rev; });
+        if (days.length === 0) { msg.textContent = '보낼 기도문이 없어요.'; return; }
+        if (!confirm(days.length + '일치 기도문을 챌린지 방으로 보낼까요?\n(챌린지 방에 같은 날이 있으면 덮어써요. 몇 분 걸릴 수 있어요)')) return;
+        running = true; btn.disabled = true;
+        var ok = 0, skip = 0, fail = [], stopped = null;
+        for (var i = 0; i < days.length; i++) {
+            msg.textContent = '보내는 중… ' + (i + 1) + ' / ' + days.length + ' (' + days[i].md + ')';
+            try {
+                var r = await fetch('/Prayer365/PushToChallenge', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: new URLSearchParams({ md: days[i].md, __RequestVerificationToken: token }) });
+                var j = await r.json();
+                if (j.ok) ok++;
+                else if (j.skipped) { skip++; if (/설정되지|관리자만/.test(j.message || '')) { stopped = j.message; break; } }
+                else { fail.push(days[i].md + ' ' + (j.message || '')); if (j.fatal) { stopped = j.message; break; } }
+            } catch (e) { fail.push(days[i].md + ' 연결 오류'); stopped = '연결 오류'; break; }
+        }
+        msg.innerHTML = '';
+        var t = '성공 ' + ok + '일' + (skip ? ' · 건너뜀 ' + skip + '일' : '') + (fail.length ? ' · 실패 ' + fail.length + '일' : '') + (stopped ? ' — 중단: ' + stopped : '');
+        msg.textContent = t + (fail.length ? ' [' + fail.slice(0, 5).join(', ') + (fail.length > 5 ? ' …' : '') + ']' : '');
+        running = false; btn.disabled = false;
+    });
+})();
+</script>
+}
 </body>
 </html>
