@@ -427,6 +427,118 @@ def s_group(c, t, d):
     if i == 0 and lt < 2.4:
         put(c, pill('이 사람, 우리 김연준 선생님!', YEL, NAVY, S(26)), W / 2, S(46), 1, 0, eo(lt / 0.4) * (1 - cl((lt - 1.9) / 0.5)) if lt > 1.0 else 0)
 
+
+# ---------- 섹션: 변신 v14 (사복 -> 카모 전환 -> 긴 머리 -> 짧은 머리 -> 모자 낙하 -> 구름 시차) ----------
+REAL = 24                       # 사복 사진 번호 (정면, 몽타주 2에도 나옴)
+PH = int(H * 0.80); PW = int(PH * 880 / 1168); BD = S(11); G = PW / 880.
+OX, OY = int(round(W / 2 - PW / 2)), int(round(H / 2 - PH / 2))
+def _pil(k): return Image.open(f'orig/h{k}.png').convert('RGB')
+def base_arr(k):                # k=1 긴 머리, 2 짧은 머리, 3 모자
+    return cached(('ba', k), lambda: np.asarray(_pil(k).resize((PW, PH), Image.LANCZOS)).astype(np.float32))
+def real_inner(z):
+    img, bx = photo(REAL); fcx, fcy = (bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2; sc = 280 / (bx[3] - bx[1]) * G * z
+    M = np.float32([[sc, 0, PW * 0.477 - sc * fcx], [0, sc, PH * 0.287 - sc * fcy]])
+    return cv2.warpAffine(img, M, (PW, PH), flags=cv2.INTER_AREA if sc < 0.6 else cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+def zoom_arr(a, z):
+    M = cv2.getRotationMatrix2D((PW / 2, PH * 0.3), 0, z); return cv2.warpAffine(a, M, (PW, PH), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+def blank_card():
+    def f():
+        card = Image.new('RGBA', (PW + 2 * BD, PH + 2 * BD), WHITE + (255,)); return mk(shadowed(card, 0, 8, 100))
+    return cached('blank', f)
+def bgk(k):
+    def f():
+        img = real_inner(1.0) if k == 0 else base_arr(k)
+        s = max(W / img.shape[1], H / img.shape[0]); sz = (max(W, int(math.ceil(img.shape[1] * s))), max(H, int(math.ceil(img.shape[0] * s))))
+        b_ = cv2.resize(img, sz, interpolation=cv2.INTER_AREA); y0, x0 = (b_.shape[0] - H) // 2, (b_.shape[1] - W) // 2
+        b_ = cv2.GaussianBlur(b_[y0:y0 + H, x0:x0 + W], (0, 0), S(14)); return b_ * 0.45 + np.array(CREAM, np.float32) * 0.55
+    return cached(('bgk', k), f)
+def px14(k):
+    def f():
+        fg = np.asarray(Image.open(f'px_h{k}_fg.png')).astype(np.float32); fg[..., 3] /= 255; fg[..., :3] *= fg[..., 3:]
+        bg = np.asarray(Image.open(f'px_h{k}_bg.png').convert('RGB')).astype(np.float32); return bg, fg
+    return cached(('px14', k), f)
+def px_inner(k, q):
+    bg, fg = px14(k); s0 = PW / 1760.; fx, fy = 0.48 * 1760, 0.30 * 2336
+    sb = s0 * (1 + 0.025 * q); sf = s0 * (1 + 0.075 * q)
+    Mb = np.float32([[sb, 0, s0 * 880 - sb * 880 + q * 0.018 * PW], [0, sb, s0 * 1168 - sb * 1168]])
+    Mf = np.float32([[sf, 0, s0 * fx - sf * fx], [0, sf, s0 * fy - sf * fy]])
+    ob = cv2.warpAffine(bg, Mb, (PW, PH), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_REFLECT)
+    of = cv2.warpAffine(fg, Mf, (PW, PH), flags=cv2.INTER_AREA, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+    return ob * (1 - of[..., 3:4]) + of[..., :3], sf / s0, s0 * fx - sf * fx, s0 * fy - sf * fy
+def frame14(k, t, dx=0, dy=0, inner=None):
+    c = bgk(k).copy(); put(c, blank_card(), W / 2 + dx, H / 2 + dy, 1)
+    if inner is None:
+        inner = real_inner(1 + 0.05 * cl(t / 2.6)) if k == 0 else zoom_arr(base_arr(k), 1.03 - 0.03 * cl(t / 2.0)) if k == 1 else base_arr(k)
+    x0, y0 = OX + int(dx), OY + int(dy); c[y0:y0 + PH, x0:x0 + PW] = inner
+    return c
+_cr = np.random.default_rng(11)
+CAMO = np.array([(74, 84, 52), (122, 104, 72), (58, 60, 44), (150, 132, 98), (42, 46, 34), (96, 98, 62)], np.float32)
+CC = 16; CBS = (PW + 2 * BD) / CC; CR = int(math.ceil((PH + 2 * BD) / CBS))
+_rr = _cr.random((CR, CC)); CT = (0.65 * _rr + 0.35 * (np.add.outer(np.arange(CR) / CR, np.arange(CC) / CC) / 2)) * 0.55
+CCOL = CAMO[_cr.integers(0, len(CAMO), (CR, CC))]
+def camo_trans(A, B, p):
+    out = A * (1 - p) + B * p
+    cw, ch = PW + 2 * BD, PH + 2 * BD; x0, y0 = int(round(W / 2 - cw / 2)), int(round(H / 2 - ch / 2))
+    def up(m, ch3=False):
+        r = cv2.resize(m.astype(np.float32), (CC * 8, CR * 8), interpolation=cv2.INTER_NEAREST)
+        r = cv2.resize(r, (cw, ch), interpolation=cv2.INTER_NEAREST); return r[..., None] if not ch3 else r
+    mA = up(p < CT); mC = up((p >= CT) & (p < CT + 0.45)); mB = 1 - mA - mC
+    col = cv2.resize(CCOL, (cw, ch), interpolation=cv2.INTER_NEAREST)
+    y1, x1 = min(H, y0 + ch), min(W, x0 + cw)
+    sl = (slice(y0, y1), slice(x0, x1)); m = (slice(0, y1 - y0), slice(0, x1 - x0))
+    out[sl] = A[sl] * mA[m] + col[m] * mC[m] + B[sl] * mB[m]
+    return out
+_hr = np.random.default_rng(7)
+HAIR = [(_hr.uniform(0.30, 0.70), _hr.uniform(0, 0.5), _hr.uniform(-60, 60), _hr.uniform(2, 5)) for _ in range(46)]
+def cap_spr():
+    def f():
+        a = np.asarray(Image.open('cap_full.png')).astype(np.float32); ys, xs = (a[..., 3] > 10).nonzero()
+        x0, x1, y0, y1 = max(0, xs.min() - 4), min(880, xs.max() + 5), max(0, ys.min() - 4), min(1168, ys.max() + 5)
+        im = Image.fromarray(a[y0:y1, x0:x1].astype(np.uint8), 'RGBA'); return mk(im), ((x0 + x1) / 2, (y0 + y1) / 2)
+    return cached('cap', f)
+T_RE, C0, C1 = 2.6, 2.6, 3.9; W1, W2 = 5.9, 6.8; D0, LAND = 8.6, 9.3
+def s_morph(c, t, d):
+    sh = 0.0
+    if W1 - 0.2 < t < W2 + 0.1: sh = S(7) * math.sin(t * 70) * (1 - abs(t - (W1 + W2) / 2) / 0.7)
+    q = cl((t - D0) / (d - D0))
+    if t < C0: c[:] = frame14(0, t)
+    elif t < C1: c[:] = camo_trans(frame14(0, C0), frame14(1, 0), eio((t - C0) / (C1 - C0)))
+    elif t < W1: c[:] = frame14(1, t - C1, sh)
+    elif t < W2:
+        c[:] = frame14(1, t - C1, sh)
+        y = int(H * eio((t - W1) / (W2 - W1)))
+        if y > 0: c[:y] = frame14(2, 0, sh)[:y]
+        yy = max(0, min(H - 1, y)); c[max(0, yy - S(3)):yy + S(3)] = (255, 255, 255)
+        for (x, y0, vx, g) in HAIR:
+            p = t - W1 - y0 * (W2 - W1)
+            if p < 0: continue
+            put(c, rect(S(5), S(9), (28, 22, 22)), W / 2 + (x - 0.5) * W * 0.5 + vx * p * K, H * 0.16 + S(300) * p * p * g / 3, 1, 200 * p, cl(1 - p / 1.1))
+    elif t < D0: c[:] = frame14(2, t - W2)
+    else:
+        landed = t >= LAND; k = 3 if landed else 2
+        inner, zf, tx, ty = px_inner(k, q)
+        c[:] = frame14(k, 0, 0, 0, inner)
+        spr, (xc, yc) = cap_spr()
+        if not landed:
+            u = (t - D0) / (LAND - D0); fall = 1 - u * u
+            cx = OX + zf * G * (xc - 0.48 * 880) + G * 0.48 * 880; cy = OY + zf * G * (yc - 0.30 * 1168) + G * 0.30 * 1168
+            put(c, spr, cx, cy - fall * H * 0.95, G * zf, -35 * fall, 1)
+        else:
+            lt = t - LAND
+            if lt < 0.9: c += (255 - c) * 0.6 * (1 - cl(lt / 0.25))
+            if lt < 1.4:
+                put(c, txt('착!', FJ, S(70), RED, 5, WHITE), W / 2 + PW * 0.38, OY + PH * 0.1, 0.4 + 0.6 * eob(lt / 0.35), -8, cl(1 - (lt - 0.9) / 0.5))
+    def lab(s_, a_, b_):
+        if t < a_ or t > b_: return
+        op = eo((t - a_) / 0.35) * (1 - cl((t - (b_ - 0.3)) / 0.3))
+        put(c, pill(s_, YEL, NAVY, S(30)), W / 2, H - S(52), 0.85 + 0.15 * eob((t - a_) / 0.5), 0, op)
+    lab('평소의 김연준 선생님', 0.5, C0 + 0.3)
+    lab('먼저 머리부터!', C1 + 0.2, W1 + 0.1)
+    lab('짠! 12월 21일 입대', W2 + 0.2, D0 + 0.4)
+    lab('다녀오겠습니다!', LAND + 0.9, d)
+    if t > LAND + 0.4: confetti(c, t - LAND, eo((t - LAND - 0.4) / 0.6) * 0.8)
+    put(c, txt('AI로 그린 상상 속 모습', FJ, S(14), (120, 110, 95)), W - S(110), S(22), 1, 0, 0.8)
+
 # ---------- 섹션: 응원 메시지 ----------
 def note(k):
     def f():
@@ -568,6 +680,7 @@ SEC = [('오프닝: 입영 통지서', s_open, 8.8, {}),
        ('입체 사진', s_parallax, 6.0, dict(nos=PX)),
        ('얼굴 이어 붙이기 2', s_montage, montage_dur(M2), dict(nos=M2)),
        ('박자 편집', s_beats, len(BT) * 2 * BEAT, dict(nos=BT)),
+       ('변신: 긴 머리→짧은 머리→모자', s_morph, 13.0, {}),
        ('응원 메시지', s_msg, 13.0, {}),
        ('엔딩: 군번줄 + 단체 사진', s_end, 14.0, {})]
 STARTS = np.cumsum([0] + [s[2] for s in SEC]); TOTAL = float(STARTS[-1])
@@ -589,11 +702,11 @@ if MODE == 'board':
     picks = [(0, 1.8, '입영 통지서'), (0, 8.0, '타이틀: 작전명 + 교회명'), (1, 0.4, '얼굴 클로즈업에서 시작'),
              (1, 2.8, '액자로 변신해 장면 공개'), (1, SEG + 2.8, '화면 가득 사진(번갈아)'), (1, 2 * SEG + 2.8, '다시 액자'),
              (2, 2.5, '입체 사진'), (3, 2.8, '몽타주 2: 액자'), (3, SEG + 2.8, '몽타주 2: 화면 가득'),
-             (3, 2 * SEG + 2.8, '몽타주 2: 액자'), (4, 1.2, '박자 편집'), (5, 3.0, '응원 + 아이 메시지 자리'),
-             (6, 3.0, '군번줄'), (6, 9.0, '엔딩: 단체 사진 + 선생님 표시'), (6, 12.5, '엔딩 마무리')]
+             (3, 2 * SEG + 2.8, '몽타주 2: 액자'), (4, 1.2, '박자 편집'), (5, 1.8, '사복(실사)'), (5, 3.2, '카모 블록 전환'), (5, 5.0, '긴 머리'), (5, 6.3, '머리 스캔'), (5, 7.8, '짧은 머리'), (5, 9.0, '모자 낙하'), (5, 10.0, '착! 링'), (5, 12.0, '구름 시차'),
+             (6, 3.0, '응원 메시지'), (7, 3.0, '군번줄'), (7, 9.0, '엔딩: 단체 사진'), (7, 12.5, '엔딩 마무리')]
     tw, th, cols = 480, 270, 3; rows = (len(picks) + cols - 1) // cols
     sheet = Image.new('RGB', (cols * (tw + 24) + 24, 90 + rows * (th + 64)), (250, 244, 230)); d = ImageDraw.Draw(sheet)
-    d.text((24, 30), f'스토리보드 v12 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
+    d.text((24, 30), f'스토리보드 v14 (시안) - 전체 약 {int(TOTAL // 60)}분 {int(TOTAL % 60)}초', font=fnt(FJ, 34), fill=NAVY)
     for n, (si, lt, lab) in enumerate(picks):
         t = STARTS[si] + lt; im = Image.fromarray(render(t)).resize((tw, th), Image.LANCZOS)
         x = 24 + (n % cols) * (tw + 24); y = 90 + (n // cols) * (th + 64); sheet.paste(im, (x, y))
