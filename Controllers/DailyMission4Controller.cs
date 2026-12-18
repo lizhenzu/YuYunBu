@@ -117,7 +117,6 @@ namespace BulletinBoard.Controllers
         }
 
         [HttpGet]
-        [AllowAnonymous] // TEMP: 로그인 없이 열람 허용 (임시 — 확인 후 제거)
         public async Task<IActionResult> ParticipantPersons(int? year)
         {
             if (await _authService.IsSignedIn(User))
@@ -151,7 +150,6 @@ namespace BulletinBoard.Controllers
         }
 
         [HttpGet]
-        [AllowAnonymous] // TEMP: 로그인 없이 열람 허용 (임시 — 확인 후 제거)
         public async Task<IActionResult> ParticipantTeams(int? year, string? kind = null)
         {
             if (await _authService.IsSignedIn(User))
