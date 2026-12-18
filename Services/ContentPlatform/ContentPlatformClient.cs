@@ -39,6 +39,8 @@ namespace BulletinBoard.Services.ContentPlatform
         Task<ContentPushResult> PushClipsAsync(JuManNaSegDay day);
         /// <summary>365축복기도 하루치 기도문 (PUT /api/platform/prayers365/{MMdd})</summary>
         Task<ContentPushResult> PushPrayerAsync(Prayer365Item item);
+        /// <summary>계정 이관 (POST /api/platform/import/yuyunbu, 2026-12-18). Ok 면 Text = 받은 JSON, 아니면 안내 문구. Fatal = 키 · 주소 · 설정 문제(다음 묶음도 똑같이 실패)</summary>
+        Task<(bool Ok, bool Fatal, string Text)> PushAccountsAsync(object body);
     }
 
     /// <summary>
@@ -252,6 +254,40 @@ namespace BulletinBoard.Services.ContentPlatform
         }
 
         private static string Mmss(int sec) => $"{sec / 60}:{sec % 60:D2}";
+
+        // ─────────────────────────── 계정 이관 ───────────────────────────
+
+        public async Task<(bool Ok, bool Fatal, string Text)> PushAccountsAsync(object body)
+        {
+            if (!IsConfigured)
+                return (false, true, "플랫폼 주소(QuizPlatform:BaseUrl)나 API 키(CONTENT_API_KEY)가 설정되지 않았어요.");
+            string json = JsonSerializer.Serialize(body, JsonOptions);
+            for (int attempt = 0; ; attempt++)
+            {
+                string message;
+                bool transient;
+                try
+                {
+                    using var req = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/api/platform/import/yuyunbu")
+                    {
+                        Content = new StringContent(json, Encoding.UTF8, "application/json")
+                    };
+                    req.Headers.Add("X-Api-Key", _apiKey);
+                    using var res = await _http.SendAsync(req);
+                    var text = await res.Content.ReadAsStringAsync();
+                    if (res.IsSuccessStatusCode) return (true, false, text);
+                    var r = new ContentPushResult { StatusCode = (int)res.StatusCode };
+                    FillError(r, text);
+                    if (r.Fatal) return (false, true, r.Message);
+                    message = r.Message;
+                    transient = r.StatusCode >= 500;
+                }
+                catch (TaskCanceledException) { message = "응답이 늦어 중단했어요."; transient = true; }
+                catch (HttpRequestException ex) { message = $"플랫폼에 연결하지 못했어요. ({ex.Message})"; transient = true; }
+                if (!transient || attempt >= RetryDelays.Length) return (false, false, message);
+                await Task.Delay(RetryDelays[attempt]);
+            }
+        }
 
         // ─────────────────────────── 공통 ───────────────────────────
 

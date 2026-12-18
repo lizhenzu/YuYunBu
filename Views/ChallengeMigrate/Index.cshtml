@@ -1,0 +1,129 @@
+@model List<BulletinBoard.Services.ChallengeMigrate.MigratePerson>
+@using BulletinBoard.Services.ChallengeMigrate
+@{
+    Layout = null;
+    var send = Model.Where(p => p.Dept != null).ToList();
+    var order = new[] { "유년부 학생", "유년부 교사", "유년부 임원 · 봉사", "유년부 관리자", "초등부 학생(3학년)", "부서 미정(학부모 등)", "부서 미정(기타)", "가져오지 않음(SuperAdmin)" };
+    var groups = Model.GroupBy(p => p.Group).OrderBy(g => Array.IndexOf(order, g.Key) is var i && i < 0 ? 99 : i).ThenBy(g => g.Key).ToList();
+    string blocked = ViewBag.Blocked as string;
+    int batch = (int)ViewBag.BatchSize;
+    string Dest(MigratePerson p) => p.Dept switch { "kids" => "유년부", "elementary" => "초등부", "lobby" => "부서 미정", _ => "가져오지 않음" };
+}
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>챌린지 방으로 이관</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;800&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        :root { --blue: #2F80ED; --soft: #EAF2FD; --ink: #111827; --tx: #374151; --dim: #9CA3AF; --dim2: #6B7280; --line: #EEF0F3; --grey: #F4F6F9; --red: #D9534F; --ring: 0 0 0 3px rgba(47,128,237,.25); }
+        body { margin: 0; background: #FFFFFF; color: var(--tx); font-family: "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+        a { color: inherit; text-decoration: none; }
+        .sh { max-width: 760px; margin: 0 auto; padding: 0 16px 40px; }
+        .hdTop { padding: 14px 0 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--dim2); }
+        .hdTop a { font-weight: 700; color: var(--tx); }
+        .hdTop .sep { margin: 0 6px; color: #D1D5DB; }
+        h1 { margin: 18px 0 4px; font-size: 22px; font-weight: 800; color: var(--ink); }
+        .lead { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--dim2); }
+        .lead b { color: var(--tx); }
+        .sum { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+        .sum div { background: var(--grey); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+        .sum b { display: block; font-size: 20px; font-weight: 800; color: var(--ink); }
+        .sum small { display: block; font-size: 12px; color: var(--dim2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .warn { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: #FDEEEE; color: var(--red); font-size: 13px; font-weight: 700; }
+        .go { width: 100%; height: 50px; margin-top: 16px; border: 0; border-radius: 14px; background: var(--blue); color: #fff; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+        .go:disabled { background: #C9D6E8; cursor: default; }
+        .go:focus-visible { outline: none; box-shadow: var(--ring); }
+        .msg { margin-top: 12px; font-size: 13.5px; line-height: 1.6; }
+        .msg.ok { color: #1E7B4F; }
+        .msg.err { color: var(--red); font-weight: 700; }
+        .skip { margin-top: 8px; font-size: 12.5px; color: var(--dim2); }
+        .skip li { margin: 2px 0; }
+        .sec { margin: 24px -16px 0; padding: 10px 16px; background: var(--grey); font-size: 16px; font-weight: 800; color: var(--ink); }
+        .sec small { font-size: 12px; font-weight: 700; color: var(--dim2); margin-left: 6px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+        td { padding: 8px 4px; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        td.n { width: 30%; font-weight: 700; color: var(--ink); }
+        td.r, td.y { width: 16%; color: var(--dim2); }
+    </style>
+</head>
+<body>
+<div class="sh">
+    <div class="hdTop"><a href="/">홈</a><span class="sep">·</span><a href="/HumanResource/ManageUserInfo">정보 관리</a><span class="sep">·</span>챌린지 방으로 이관</div>
+    <h1>챌린지 방으로 이관</h1>
+    <p class="lead">
+        계정(아이디 · 비밀번호 · 이름 · 이메일 · 전화 · 생일)과 소속 · 역할을 <b>도전!!! 성경말씀</b>으로 옮겨요. 반 배정과 기록은 옮기지 않아요.
+        예전 비밀번호로 그대로 로그인돼요. 여러 번 눌러도 결과는 같아요(같은 아이디는 바꿔 넣어요).
+        챌린지 방의 처음부터 있던 관리자 계정은 바꾸지 않아요.
+    </p>
+
+    <div class="sum">
+        <div><b>@send.Count(p => p.Dept == "kids")</b><small>유년부</small></div>
+        <div><b>@send.Count(p => p.Dept == "elementary")</b><small>초등부(3학년 학생)</small></div>
+        <div><b>@send.Count(p => p.Dept == "lobby")</b><small>부서 미정</small></div>
+        <div><b>@send.Count(p => p.Dept == "kids" && p.IsAdmin)</b><small>유년부 관리자</small></div>
+    </div>
+
+    @if (blocked != null) { <div class="warn">@blocked</div> }
+    <form id="mg">
+        @Html.AntiForgeryToken()
+        <button type="submit" class="go" id="go" @(blocked != null || send.Count == 0 ? "disabled" : "")>챌린지 방으로 이관 (@(send.Count)명)</button>
+    </form>
+    <div class="msg" id="msg" aria-live="polite"></div>
+    <ul class="skip" id="skip" hidden></ul>
+
+    @foreach (var g in groups)
+    {
+        <div class="sec">@g.Key<small>@(g.Count())명</small></div>
+        <table>
+            @foreach (var p in g.OrderBy(x => x.Name).ThenBy(x => x.UserName))
+            {
+                <tr>
+                    <td class="n">@(p.Name.Length > 0 ? p.Name : "(이름 없음)")</td>
+                    <td>@p.UserName</td>
+                    <td class="r">@(p.RoleCode.Length > 0 ? p.RoleCode : "역할 없음")</td>
+                    <td class="y">@(p.ClassYear != null ? p.ClassYear + "학년" : Dest(p))</td>
+                </tr>
+            }
+        </table>
+    }
+</div>
+<script>
+(() => {
+    const total = @send.Count, size = @batch;
+    const f = document.getElementById('mg'), go = document.getElementById('go'), msg = document.getElementById('msg'), skip = document.getElementById('skip');
+    const token = f.querySelector('input[name="__RequestVerificationToken"]').value;
+    f.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!confirm(total + '명을 챌린지 방으로 옮길까요?\n같은 아이디는 바꿔 넣어요.')) return;
+        go.disabled = true; msg.className = 'msg'; skip.hidden = true; skip.innerHTML = '';
+        let created = 0, updated = 0, skipped = [];
+        for (let off = 0; off < total; off += size) {
+            msg.textContent = '보내는 중 ' + Math.min(off + size, total) + ' / ' + total + '명';
+            let r;
+            try {
+                const res = await fetch('/ChallengeMigrate/Send?offset=' + off + '&size=' + size, { method: 'POST', headers: { 'RequestVerificationToken': token } });
+                r = await res.json();
+            } catch { r = { ok: false, fatal: true, message: '서버에 연결하지 못했어요.' }; }
+            if (!r.ok) {
+                msg.className = 'msg err';
+                msg.textContent = (off + 1) + '번째 사람부터 보내지 못했어요: ' + r.message + ' (다시 누르면 처음부터 다시 보내요. 이미 간 사람은 바꿔 넣어요.)';
+                go.disabled = false;
+                return;
+            }
+            created += r.created; updated += r.updated; skipped = skipped.concat(r.skipped || []);
+        }
+        msg.className = 'msg ok';
+        msg.textContent = '끝났어요. 새로 ' + created + '명 · 바꿔 넣음 ' + updated + '명 · 건너뜀 ' + skipped.length + '명';
+        if (skipped.length) {
+            skip.hidden = false;
+            for (const [u, why] of skipped) { const li = document.createElement('li'); li.textContent = u + ' : ' + why; skip.appendChild(li); }
+        }
+        go.disabled = false;
+    });
+})();
+</script>
+</body>
+</html>

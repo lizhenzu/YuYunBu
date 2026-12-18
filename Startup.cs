@@ -204,6 +204,7 @@ namespace BulletinBoard
             services.AddScoped<IStudentPointGiftService, BulletinBoard.Services.StudentPointGift.StudentPointGiftService>();
             // 도전!!! 성경말씀 플랫폼 말씀 · 퀴즈 입력 API
             services.AddHttpClient<BulletinBoard.Services.ContentPlatform.IContentPlatformClient, BulletinBoard.Services.ContentPlatform.ContentPlatformClient>();
+            services.AddScoped<BulletinBoard.Services.ChallengeMigrate.IChallengeMigrateService, BulletinBoard.Services.ChallengeMigrate.ChallengeMigrateService>();   // 챌린지 방으로 계정 이관 (2026-12-18)
             services.AddScoped<IGiftPopupStateRepo, GiftPopupStateRepo>();
 
             services.AddScoped<IBirthdayRepository, BirthdayRepository>();
