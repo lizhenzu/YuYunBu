@@ -207,6 +207,7 @@ namespace BulletinBoard.Services.ContentPlatform
                 verseRef   = Clean(item.VerseRef, ""),
                 verseText  = Clean(item.VerseText, ""),
                 body       = item.Body.Replace("\r\n", "\n").Trim(),
+                bodyOriginal = string.IsNullOrWhiteSpace(item.BodyOriginal) ? null : item.BodyOriginal.Replace("\r\n", "\n").Trim(),   // 개선 전 원래 본문 (2026-12-18)
                 isReviewed = item.IsReviewed
             };
             return SendAsync($"prayers365/{md}", md, body);

@@ -143,7 +143,8 @@ SELECT MonthDay, Title, VerseRef, VerseText, BodyOriginal FROM dbo.Prayer365 WIT
             await con.OpenAsync();
             await using var cmd = new SqlCommand(@"
 SELECT MonthDay, Title, VerseRef, VerseText, Body, Fixes, IsReviewed, UpdatedAt, UpdatedBy, ViewCount,
-       PrayCount + (SELECT COUNT(*) FROM dbo.Prayer365PrayLog L WITH (NOLOCK) WHERE L.MonthDay = dbo.Prayer365.MonthDay) AS PrayTotal
+       PrayCount + (SELECT COUNT(*) FROM dbo.Prayer365PrayLog L WITH (NOLOCK) WHERE L.MonthDay = dbo.Prayer365.MonthDay) AS PrayTotal,
+       BodyOriginal
 FROM dbo.Prayer365 WITH (NOLOCK) WHERE MonthDay=@Md;", con);
             cmd.Parameters.Add("@Md", SqlDbType.Char, 4).Value = md;
             await using var r = await cmd.ExecuteReaderAsync();
@@ -166,6 +167,7 @@ FROM dbo.Prayer365 WITH (NOLOCK) WHERE MonthDay=@Md;", con);
                 UpdatedBy  = r.IsDBNull(8) ? null : r.GetString(8),
                 ViewCount  = r.GetInt32(9),
                 PrayCount  = r.GetInt32(10),   // 기록 표 줄 수 + 기록 없는 클릭 (PrayTotal)
+                BodyOriginal = r.IsDBNull(11) ? null : r.GetString(11),
             };
         }
 

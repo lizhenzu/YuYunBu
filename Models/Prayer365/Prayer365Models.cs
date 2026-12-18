@@ -70,6 +70,8 @@ namespace BulletinBoard.Models.Prayer365
         public string?  VerseRef    { get; set; }           // "시 18:1-2"
         public string?  VerseText   { get; set; }           // 개역한글
         public string   Body        { get; set; } = "";     // 문단은 줄바꿈으로
+        /// <summary>쉬운 글 개선 전 원래 본문 (2026-12-18, Prayer365.BodyOriginal) — 없으면 null</summary>
+        public string?  BodyOriginal { get; set; }
         public List<Prayer365Fix> Fixes { get; set; } = new();   // Claude 가 고친 곳 (원문 → 교정)
         public bool     IsReviewed  { get; set; }
         public DateTime UpdatedAt   { get; set; }
