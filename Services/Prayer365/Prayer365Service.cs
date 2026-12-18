@@ -11,7 +11,7 @@ namespace BulletinBoard.Services.Prayer365
     {
         Task EnsureTableAsync();
         Task<Prayer365Item?> GetAsync(string md);
-        /// <summary>백업 표(Prayer365_bak_20261215)의 원래 기도문 — 쉬운 글 비교용. 표나 줄이 없으면 null</summary>
+        /// <summary>쉬운 글 개선 전 원래 기도문(Prayer365.BodyOriginal) — 비교용. 원문이 없으면 null (제목 · 구절은 현재 값)</summary>
         Task<Prayer365Item?> GetBackupAsync(string md);
         /// <summary>제목만 (홈 배너용 — 가벼운 조회).  없으면 null</summary>
         Task<string?> GetTitleAsync(string md);
@@ -76,6 +76,9 @@ IF COL_LENGTH(N'dbo.Prayer365', N'ViewCount') IS NULL
 -- 2026-10-17 : ""오늘 기도 했어요"" 누른 수
 IF COL_LENGTH(N'dbo.Prayer365', N'PrayCount') IS NULL
     ALTER TABLE dbo.Prayer365 ADD PrayCount INT NOT NULL CONSTRAINT DF_Prayer365_Pray DEFAULT(0);
+-- 2026-12-18 : 쉬운 글 개선 전 원래 본문 (백업 표 Prayer365_bak_20261215 를 대신한다)
+IF COL_LENGTH(N'dbo.Prayer365', N'BodyOriginal') IS NULL
+    ALTER TABLE dbo.Prayer365 ADD BodyOriginal NVARCHAR(MAX) NULL;
 -- 2026-10-17 : ""오늘 기도 했어요"" 개인별 기록 — 한 사람 · 한 날(KST) · 한 기도문에 한 줄
 IF OBJECT_ID(N'dbo.Prayer365PrayLog', N'U') IS NULL
 BEGIN
@@ -115,14 +118,14 @@ CREATE TABLE dbo.Prayer365ViewDay (
 
         public async Task<Prayer365Item?> GetBackupAsync(string md)
         {
+            await EnsureTableAsync();
             await using var con = Conn();
             await con.OpenAsync();
             await using var cmd = new SqlCommand(@"
-IF OBJECT_ID(N'dbo.Prayer365_bak_20261215', N'U') IS NULL SELECT TOP 0 1 WHERE 1=0;
-ELSE SELECT MonthDay, Title, VerseRef, VerseText, Body FROM dbo.Prayer365_bak_20261215 WITH (NOLOCK) WHERE MonthDay=@Md;", con);
+SELECT MonthDay, Title, VerseRef, VerseText, BodyOriginal FROM dbo.Prayer365 WITH (NOLOCK) WHERE MonthDay=@Md AND BodyOriginal IS NOT NULL;", con);
             cmd.Parameters.Add("@Md", SqlDbType.Char, 4).Value = md;
             await using var r = await cmd.ExecuteReaderAsync();
-            if (!await r.ReadAsync() || r.FieldCount < 5) return null;
+            if (!await r.ReadAsync()) return null;
             return new Prayer365Item
             {
                 MonthDay  = r.GetString(0),

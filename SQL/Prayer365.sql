@@ -23,6 +23,10 @@ IF COL_LENGTH(N'dbo.Prayer365', N'ViewCount') IS NULL
 IF COL_LENGTH(N'dbo.Prayer365', N'PrayCount') IS NULL
     ALTER TABLE dbo.Prayer365 ADD PrayCount INT NOT NULL CONSTRAINT DF_Prayer365_Pray DEFAULT(0);
 
+-- 2026-12-18 : 쉬운 글 개선 전 원래 본문 (백업 표 Prayer365_bak_20261215 를 대신한다 — SQL/Prayer365_BodyOriginal_20261218.sql)
+IF COL_LENGTH(N'dbo.Prayer365', N'BodyOriginal') IS NULL
+    ALTER TABLE dbo.Prayer365 ADD BodyOriginal NVARCHAR(MAX) NULL;
+
 -- ════════════════════════════════════════════════════════════════
 --  2026-10-17 : "오늘 기도 했어요" 개인별 기록 — 로그인한 회원이 누를 때마다 한 줄
 --   · 한 사람 · 한 날(KST) · 한 기도문에 한 줄만 (UQ) — 하루 한 번
