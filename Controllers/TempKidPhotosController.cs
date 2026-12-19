@@ -54,7 +54,7 @@ namespace BulletinBoard.Controllers
             const string sql = @"
 SELECT v.UserId, ISNULL(v.fullName,'') AS FullName, v.UserName, a.RoleCode, ci.ClassYear, ci.ClassBan
 FROM dbo.view_PersonMaster_2026 v
-LEFT JOIN dbo.DeptRoleUserAssoc a ON a.UserId = v.UserId AND a.DeptCode = 'D1001'
+LEFT JOIN dbo.DeptRoleUserAssoc a ON a.UserId = v.UserId
 LEFT JOIN dbo.ClassInfo_2026 ci ON ci.PersonID = v.PersonId
 WHERE a.UserId IS NOT NULL OR v.UserName = @Pastor";
 
