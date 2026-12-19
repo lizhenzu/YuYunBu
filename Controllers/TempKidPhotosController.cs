@@ -27,7 +27,9 @@ namespace BulletinBoard.Controllers
         {
             public string UserId = "";
             public string Name = "";
-            public string Group = "";       // 전도사님 / 교사 / 학생
+            public string Group = "";       // 전도사님 / 교사 / 임원 / 봉사 / 학생 / 기타
+            public string UserName = "";
+            public List<string> Roles = new List<string>();
             public int? ClassYear;
             public int? ClassBan;
             public string? PhotoUrl;        // null = 사진 없음
@@ -50,9 +52,12 @@ namespace BulletinBoard.Controllers
         private async Task<IActionResult> BuildAsync()
         {
             var map = new Dictionary<string, PersonPhoto>();
+            var roleCodes = new Dictionary<string, HashSet<string>>();
 
             const string sql = @"
-SELECT v.UserId, ISNULL(v.fullName,'') AS FullName, v.UserName, a.RoleCode, ci.ClassYear, ci.ClassBan
+SELECT v.UserId, ISNULL(v.fullName,'') AS FullName, v.UserName, a.RoleCode,
+       (SELECT TOP 1 MinorNM FROM dbo.CodeData WHERE MajorCD = 'T001' AND MinorCD = a.RoleCode) AS RoleNM,
+       ci.ClassYear, ci.ClassBan
 FROM dbo.view_PersonMaster_2026 v
 LEFT JOIN dbo.DeptRoleUserAssoc a ON a.UserId = v.UserId
 LEFT JOIN dbo.ClassInfo_2026 ci ON ci.PersonID = v.PersonId
@@ -69,29 +74,41 @@ WHERE a.UserId IS NOT NULL OR v.UserName = @Pastor";
                     var uid = Convert.ToString(rd["UserId"])?.Trim() ?? "";
                     if (uid.Length == 0) continue;
 
-                    var userName = rd["UserName"] as string ?? "";
-                    var role = rd["RoleCode"] as string ?? "";
-                    string group = userName.Equals(PastorUserName, StringComparison.OrdinalIgnoreCase) ? "전도사님"
-                                 : role == "T1001" ? "학생"
-                                 : "교사";
-
                     if (!map.TryGetValue(uid, out var p))
                     {
                         p = new PersonPhoto
                         {
                             UserId = uid,
                             Name = Convert.ToString(rd["FullName"]) ?? "",
-                            Group = group,
+                            UserName = rd["UserName"] as string ?? "",
                             ClassYear = rd["ClassYear"] == DBNull.Value ? null : Convert.ToInt32(rd["ClassYear"]),
                             ClassBan = rd["ClassBan"] == DBNull.Value ? null : Convert.ToInt32(rd["ClassBan"]),
                         };
                         map[uid] = p;
+                        roleCodes[uid] = new HashSet<string>();
                     }
-                    else if (group != "학생" && p.Group == "학생")
+                    var code = (rd["RoleCode"] as string ?? "").Trim();
+                    if (code.Length > 0 && roleCodes[uid].Add(code))
                     {
-                        p.Group = group; // 학생 + 교사 겹치면 교사로
+                        var nm = (rd["RoleNM"] as string ?? "").Trim();
+                        p.Roles.Add(nm.Length > 0 ? nm : code);
                     }
                 }
+            }
+
+            // 직분 코드(T001)로 분류 — 우선순위: 전도사님 > 교사 > 임원 > 봉사 > 학생 > 기타
+            var teacher = new HashSet<string> { "T1002", "T1003" };
+            var officer = new HashSet<string> { "T1004", "T1005", "T1006", "T1008", "T1009", "T1040" };
+            var helper  = new HashSet<string> { "T1010", "T1013", "T1015", "T1016", "T1017", "T1018", "T1019" };
+            foreach (var p in map.Values)
+            {
+                var rc = roleCodes[p.UserId];
+                p.Group = p.UserName.Equals(PastorUserName, StringComparison.OrdinalIgnoreCase) ? "전도사님"
+                        : rc.Overlaps(teacher) ? "교사"
+                        : rc.Overlaps(officer) ? "임원"
+                        : rc.Overlaps(helper)  ? "봉사"
+                        : rc.Contains("T1001") ? "학생"
+                        : "기타";
             }
 
             var webRoot = string.IsNullOrWhiteSpace(_env.WebRootPath)
@@ -119,7 +136,7 @@ WHERE a.UserId IS NOT NULL OR v.UserName = @Pastor";
             }
 
             var all = map.Values
-                .OrderBy(p => p.Group == "전도사님" ? 0 : p.Group == "교사" ? 1 : 2)
+                .OrderBy(p => Array.IndexOf(new[] { "전도사님", "교사", "임원", "봉사", "학생", "기타" }, p.Group))
                 .ThenBy(p => p.ClassYear ?? 99).ThenBy(p => p.ClassBan ?? 99)
                 .ThenBy(p => p.Name, StringComparer.Ordinal)
                 .ToList();
