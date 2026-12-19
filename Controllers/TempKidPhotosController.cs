@@ -39,6 +39,16 @@ namespace BulletinBoard.Controllers
         [HttpGet("/TempKidPhotos")]
         public async Task<IActionResult> Index()
         {
+            try { return await BuildAsync(); }
+            catch (Exception ex)
+            {
+                // 임시 페이지 — 원인 파악용으로 오류를 화면에 그대로 보여준다
+                return Content("TempKidPhotos 오류\n\n" + ex, "text/plain; charset=utf-8");
+            }
+        }
+
+        private async Task<IActionResult> BuildAsync()
+        {
             var map = new Dictionary<string, PersonPhoto>();
 
             const string sql = @"
