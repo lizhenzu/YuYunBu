@@ -25,6 +25,8 @@
         // 점수/달성
         public int YearPoint { get; set; }
         public DateTime? LastActionDate { get; set; }
+        public int? PersonId { get; set; }                 // 출석 조회용
+        public DateTime? LastAttendDate { get; set; }      // 마지막 출석일
         public int ConsecutiveDays { get; set; }   // 연속 수행일수
 
         // 화면용

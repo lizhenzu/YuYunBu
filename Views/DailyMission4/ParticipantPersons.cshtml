@@ -41,6 +41,16 @@
         return d.ToString("yyyy-MM-dd");
     }
 
+    // 마지막 출석일 — 오늘·어제만 말로, 그 밖은 날짜로
+    string AttendText(DateTime? dt)
+    {
+        if (!dt.HasValue) return "출석 기록 없음";
+        var d = dt.Value.Date;
+        if (d == todayKst) return "출석 오늘";
+        if (d == todayKst.AddDays(-1)) return "출석 어제";
+        return "출석 " + d.ToString("yyyy-MM-dd");
+    }
+
     string ProfileOrDefault(string? userId)
     {
         var uid = Safe(userId);
@@ -276,6 +286,7 @@ ORDER BY p.UserName, ci.ClassYear, ci.ClassBan, ChildName;";
                         }
                         <div class="ppT3P">@r.YearPoint.ToString("N0")<u>점</u></div>
                         <div class="ppT3L">@LastText(r.LastActionDate)</div>
+                        <div class="ppT3L">@AttendText(r.LastAttendDate)</div>
                     </a>
                 }
             </div>
@@ -331,6 +342,7 @@ ORDER BY p.UserName, ci.ClassYear, ci.ClassBan, ChildName;";
                             }
                         </span>
                         <span class="ppRkR">@if (r.LastActionDate.HasValue && r.LastActionDate.Value.Date == todayKst) {<span class="ppToday">오늘</span>}@RoleLabel(r)<i>·</i>@LastText(r.LastActionDate)</span>
+                        <span class="ppRkR">@AttendText(r.LastAttendDate)</span>
                         <span class="ppRkBarWrap"><span class="ppRkBar"><i style="width:@(pct)%"></i></span></span>
                     </span>
                     <span class="ppRkP">

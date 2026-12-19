@@ -138,6 +138,21 @@ namespace BulletinBoard.Controllers
                 }
             }
 
+            // 마지막 출석일 (AttendanceCheck 기준) — 실패해도 화면은 그대로
+            try
+            {
+                var pids = rows.Where(r => r.PersonId.HasValue).Select(r => r.PersonId!.Value).Distinct().ToList();
+                var attMap = new Dictionary<int, DateTime>();
+                for (int k = 0; k < pids.Count; k += 1000)
+                {
+                    var part = await _attendanceService.GetLastAttendDateMapAsync(pids.Skip(k).Take(1000));
+                    foreach (var kv in part) attMap[kv.Key] = kv.Value;
+                }
+                foreach (var r in rows)
+                    if (r.PersonId.HasValue && attMap.TryGetValue(r.PersonId.Value, out var d)) r.LastAttendDate = d;
+            }
+            catch { }
+
             var vm = new ParticipantCardsVM
             {
                 Year = cYear,

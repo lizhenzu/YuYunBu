@@ -326,6 +326,7 @@ ORDER BY ISNULL(dm.YearPoint,0) DESC, ISNULL(pm.FullName,'') ASC;
                     FullName = r["FullName"]?.ToString() ?? "",
                     ProfilePicture = r["ProfilePicture"]?.ToString() ?? "",
                     YearPoint = Convert.ToInt32(r["YearPoint"]),
+                    PersonId = (r["PersonId"] == DBNull.Value) ? null : (int?)Convert.ToInt32(r["PersonId"]),
                     LastActionDate = (r["LastActionDate"] == DBNull.Value) ? null : (DateTime?)Convert.ToDateTime(r["LastActionDate"]),
                     ConsecutiveDays = (r["ConsecutiveDays"] == DBNull.Value) ? 0 : Convert.ToInt32(r["ConsecutiveDays"]),
                     ClassYear = (r["ClassYear"] == DBNull.Value) ? null : (int?)Convert.ToInt32(r["ClassYear"]),
