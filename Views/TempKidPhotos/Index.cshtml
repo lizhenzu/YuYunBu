@@ -1,0 +1,69 @@
+@model List<BulletinBoard.Controllers.TempKidPhotosController.PersonPhoto>
+@{
+    Layout = null;
+    var withPhoto = Model.Where(p => p.PhotoUrl != null).ToList();
+    var noPhoto = Model.Where(p => p.PhotoUrl == null).ToList();
+
+    // 구역: 전도사님 · 교사 · 학생(학년/반별)
+    var sections = new List<(string Title, List<BulletinBoard.Controllers.TempKidPhotosController.PersonPhoto> Items)>();
+    var pastor = withPhoto.Where(p => p.Group == "전도사님").ToList();
+    var teachers = withPhoto.Where(p => p.Group == "교사").ToList();
+    if (pastor.Count > 0) sections.Add(("전도사님", pastor));
+    if (teachers.Count > 0) sections.Add(("교사", teachers));
+    foreach (var g in withPhoto.Where(p => p.Group == "학생").GroupBy(p => (p.ClassYear, p.ClassBan)).OrderBy(g => g.Key.ClassYear ?? 99).ThenBy(g => g.Key.ClassBan ?? 99))
+    {
+        var t = g.Key.ClassYear.HasValue ? $"{g.Key.ClassYear}학년 {(g.Key.ClassBan.HasValue ? g.Key.ClassBan + "반" : "")}" : "반 미지정";
+        sections.Add(("학생 · " + t.Trim(), g.ToList()));
+    }
+}
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>유년부 사진 모아보기 (임시)</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 16px 12px 40px; font-family: -apple-system, "Malgun Gothic", sans-serif; background: #F4F6F9; color: #111827; }
+        h1 { margin: 0 0 4px; font-size: 20px; }
+        .sub { color: #6B7280; font-size: 13px; margin-bottom: 8px; }
+        h2 { margin: 24px 0 10px; font-size: 16px; padding-bottom: 6px; border-bottom: 2px solid #2F80ED; }
+        h2 span { color: #9CA3AF; font-weight: 600; font-size: 13px; margin-left: 6px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+        .c { background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 5px rgba(0,0,0,.07); text-align: center; }
+        .c a { display: block; aspect-ratio: 1 / 1; background: #E5E7EB; }
+        .c img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .c b { display: block; padding: 6px 4px 8px; font-size: 13.5px; word-break: keep-all; }
+        .none { margin-top: 28px; padding: 12px; background: #fff; border-radius: 10px; font-size: 13px; color: #6B7280; line-height: 1.8; }
+    </style>
+</head>
+<body>
+    <h1>유년부 사진 모아보기</h1>
+    <div class="sub">임시 페이지 · 사진 @(withPhoto.Count)명 / 전체 @(Model.Count)명 · 사진을 누르면 원본이 열립니다</div>
+
+    @foreach (var s in sections)
+    {
+        <h2>@s.Title<span>@(s.Items.Count)명</span></h2>
+        <div class="grid">
+            @foreach (var p in s.Items)
+            {
+                <div class="c">
+                    <a href="@p.PhotoUrl" target="_blank" rel="noopener"><img src="@p.PhotoUrl" alt="@p.Name" loading="lazy" /></a>
+                    <b>@p.Name</b>
+                </div>
+            }
+        </div>
+    }
+
+    @if (withPhoto.Count == 0)
+    {
+        <div class="none">등록된 프로필 사진이 없습니다.</div>
+    }
+
+    @if (noPhoto.Count > 0)
+    {
+        <div class="none"><b>사진 없음 (@(noPhoto.Count)명)</b><br />@string.Join(", ", noPhoto.Select(p => p.Name))</div>
+    }
+</body>
+</html>
