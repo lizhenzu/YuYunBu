@@ -1,0 +1,449 @@
+# 유년부 2026 회고 — 방식 2 (v2): 시네마틱 휴먼 다큐, 빠른 호흡 + 부드러운 변신 전환 + 시간 흐름 표시
+#   python render2.py out_silent.mp4     # 샘플: PART 1(OPENING) + PART 2(BEGINNING: 1~2월), 약 79초
+#   YB_SCALE=2 → 1920x1080.   실행 위치: prepare_local.py 를 돌린 작업 폴더.  음악: music2.py cues2.json out.wav
+# 원칙: 흔들림·번쩍임·파티클 없음. 전환은 홍채(iris)·밀기·블라인드·대각 와이프·크로스줌처럼 부드럽게 '변신'.
+import json, math, os, random, subprocess, sys, functools
+import numpy as np, cv2
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
+
+random.seed(11)
+S = int(os.environ.get('YB_SCALE', '1'))
+W, H, FPS = 960 * S, 540 * S, 30
+BPM = 100; BEAT = 18                      # 100BPM → 1박 = 18프레임
+FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts') + '/'
+def sc(v): return int(round(v * S))
+def F(name, size): return ImageFont.truetype(FONT + name, max(1, int(size * S)))
+MED, BOLD, XB = 'Pretendard-Medium.otf', 'Pretendard-Bold.otf', 'Pretendard-ExtraBold.otf'
+
+def jl(path):
+    raw = open(path, 'rb').read()
+    try: return json.loads(raw.decode('utf-8'))
+    except UnicodeDecodeError: return json.loads(raw.decode('cp949'))
+
+# ---------------- 자료 ----------------
+P = jl('photos.json'); EMB = jl('emb_thumbs.json'); ALB = jl('albums.json')
+PB = {p['pid']: p for p in P}
+for p in P:
+    p['month'] = int(p['adate'][5:7]); p['day'] = int(p['adate'][8:10]); p['date'] = p['adate']
+cents, cnt = [], []
+for p in P:
+    ids = []
+    for f in EMB.get(p['th'], []):
+        b = f['b']
+        if (b[3] - b[1]) / 300 < 0.08: continue
+        e = np.array(f['e'])
+        if cents:
+            sims = np.array(cents) @ e; k = int(sims.argmax())
+            if sims[k] > 0.42:
+                cents[k] = (cents[k] * cnt[k] + e); cents[k] /= np.linalg.norm(cents[k]); cnt[k] += 1; ids.append(k); continue
+        cents.append(e); cnt.append(1); ids.append(len(cents) - 1)
+    p['ids'] = ids; p['faces'] = [f['b'] for f in EMB.get(p['th'], [])]
+
+def score(p):
+    h = min(p['hmax'], 0.35)
+    return h * 3 + min(len(p['ids']), 3) * 0.10 + math.log1p(p['sharp']) * 0.10 - (0.3 if p['hmax'] > 0.55 else 0)
+
+used, usage = set(), {}
+def choose(pool, n, per_person=2, minh=0.0, month_cap=None, key=score):
+    out = []; mc = {}
+    for p in sorted(pool, key=key, reverse=True):
+        if len(out) >= n: break
+        if p['pid'] in used or p['hmax'] < minh or not p['ids']: continue
+        if any(usage.get(i, 0) >= per_person for i in p['ids']): continue
+        if any(q['album'] == p['album'] and abs(q['pid'] - p['pid']) <= 3 for q in out): continue
+        if month_cap and mc.get(p['month'], 0) >= month_cap: continue
+        out.append(p); mc[p['month']] = mc.get(p['month'], 0) + 1; used.add(p['pid'])
+        for i in p['ids']: usage[i] = usage.get(i, 0) + 1
+    return out
+
+NOT47 = [p for p in P if p['album'] != 47]
+p1 = choose(NOT47, 17, per_person=2, minh=0.20, month_cap=3)
+if len(p1) < 17: p1 += choose(NOT47, 17 - len(p1), per_person=2, minh=0.12)
+print('part1 photos', len(p1), file=sys.stderr)
+
+# ---------------- 이미지 · 카메라 ----------------
+@functools.lru_cache(maxsize=48)
+def prep(pid):
+    p = PB[pid]
+    thim = ImageOps.exif_transpose(Image.open(p['th'])).convert('RGB')
+    im = ImageOps.exif_transpose(Image.open(p['full'])).convert('RGB')
+    hh = int(H * 1.5)
+    if im.height > hh: im = im.resize((int(im.width * hh / im.height), hh), Image.LANCZOS)
+    fsc = im.height / thim.height
+    faces = np.array(p['faces'], np.float32) * fsc if p['faces'] else None
+    src = np.array(im); ih, iw = src.shape[:2]
+    if faces is not None:
+        cx = float((faces[:, 0].min() + faces[:, 2].max()) / 2); cy = float((faces[:, 1].min() + faces[:, 3].max()) / 2)
+        fh = float((faces[:, 3].max() - faces[:, 1].min()) / ih); nfc = len(faces)
+    else: cx, cy, fh, nfc = iw / 2, ih / 2, 0.0, 0
+    return dict(src=src, im=im, cx=cx, cy=cy, fh=fh, nfc=nfc, iw=iw, ih=ih)
+
+_BG = {}
+def blur_bg(pid, ow, oh):
+    k = (pid, ow, oh)
+    if k not in _BG:
+        d = prep(pid); im = d['im']
+        bgim = im.resize((ow, max(oh, int(ow * d['ih'] / d['iw']))), Image.LANCZOS).filter(ImageFilter.GaussianBlur(22 * S))
+        bgn = np.array(bgim, np.float32); y0 = max(0, (bgn.shape[0] - oh) // 2)
+        _BG[k] = (cv2.resize(bgn[y0:y0 + oh], (ow, oh)) * 0.7).astype(np.uint8)
+        if len(_BG) > 60: _BG.pop(next(iter(_BG)))
+    return _BG[k]
+
+def sine_io(x): x = min(1.0, max(0.0, x)); return 0.5 - 0.5 * math.cos(math.pi * x)
+def curve(x, kind):
+    x = min(1.0, max(0.0, x))
+    return sine_io(x) if kind == 'io' else (x * x if kind == 'in' else 1 - (1 - x) ** 2)
+
+def camera(p, f, nf, mode, zoom, cur='io', ow=None, oh=None, panel=False):
+    """사진 한 장의 카메라 무브. 반환: (영상, 화면상의 얼굴 위치)"""
+    ow = ow or W; oh = oh or H
+    d = prep(p['pid']); iw, ih = d['iw'], d['ih']; cx, cy = d['cx'], d['cy']; ar = iw / ih
+    cover = panel or ar >= 1.3 or (d['fh'] >= 0.12 and 0 < d['nfc'] <= 2)
+    s0 = max(ow / iw, oh / ih) if cover else oh / ih
+    ox, oy = iw / 2, ih / 2
+    u = curve(f / max(1, nf - 1), cur)
+    if mode == 'push': z = 1 + zoom * u; a = 0.35 + 0.55 * u
+    elif mode == 'pull': z = 1 + zoom * (1 - u); a = 0.9 - 0.55 * u
+    elif mode == 'drift_r': z = 1 + zoom * 0.55; a = 0.6; ox += (u - .5) * iw * 0.06
+    else: z = 1 + zoom * 0.55; a = 0.6; ox -= (u - .5) * iw * 0.06
+    fx = ox + (cx - ox) * a; fy = oy + (cy - oy) * a
+    s = s0 * z
+    if cover:
+        hw, hh = ow / 2 / s, oh / 2 / s
+        fx = min(max(fx, hw), iw - hw) if iw > 2 * hw else iw / 2
+        fy = min(max(fy, hh), ih - hh) if ih > 2 * hh else ih / 2
+    M = np.float32([[s, 0, ow / 2 - fx * s], [0, s, oh / 2 - fy * s]])
+    img = cv2.warpAffine(d['src'], M, (ow, oh), flags=cv2.INTER_CUBIC, borderValue=0)
+    if not cover:
+        mask = cv2.warpAffine(np.ones(d['src'].shape[:2], np.float32), M, (ow, oh))[..., None]
+        sb = 1 + (z - 1) * 0.4
+        bg = cv2.warpAffine(blur_bg(p['pid'], ow, oh), np.float32([[sb, 0, ow / 2 * (1 - sb)], [0, sb, oh / 2 * (1 - sb)]]), (ow, oh), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        img = (img * mask + bg * (1 - mask)).astype(np.uint8)
+    face = (float(s * cx + M[0, 2]), float(s * cy + M[1, 2]))
+    return img, face
+
+# ---------------- 색보정 ----------------
+yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+VIG = (1 - 0.26 * (((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / 2)[..., None].astype(np.float32)
+TINT = np.array([1.03, 1.0, 0.95], np.float32)
+def grade(fr):
+    x = fr.astype(np.float32) / 255.0
+    x = x + 0.12 * (x - 0.5) * (1 - np.abs(2 * x - 1))
+    g = x.mean(2, keepdims=True); x = g + (x - g) * 0.96
+    x = x * TINT * 0.985 + 0.01
+    return np.clip(x * VIG * 255, 0, 255).astype(np.uint8)
+
+# ---------------- 타이포 ----------------
+def tracked(d, xy, txt, font, fill, track, anchor='c'):
+    widths = [d.textlength(c, font=font) for c in txt]; total = sum(widths) + track * (len(txt) - 1)
+    x = xy[0] - total / 2 if anchor == 'c' else xy[0]; y = xy[1]
+    for c, w in zip(txt, widths):
+        d.text((x, y), c, font=font, fill=fill, anchor='lm'); x += w + track
+    return total
+
+def text_layer(lines, anchor='c', x=None):
+    """lines: (문자열, 폰트, 크기, 색, y, 자간) → RGBA (그림자 포함)"""
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    for txt, fn, size, col, y, tr in lines:
+        f = F(fn, size); px = (W / 2 if x is None else sc(x))
+        tracked(d, (px + 1.5 * S, sc(y) + 2.5 * S), txt, f, (0, 0, 0, 120), tr * S, anchor)
+        tracked(d, (px, sc(y)), txt, f, col, tr * S, anchor)
+    return np.array(im)
+
+def put_layer(fr, layer, alpha=1.0, wipe=None, dy=0, fe=40):
+    """wipe: 0~1 이면 왼쪽→오른쪽으로 글자가 드러남"""
+    if alpha <= 0: return fr
+    a = layer[..., 3:4].astype(np.float32) / 255.0 * alpha
+    if dy: a = np.roll(a, dy, 0); layer = np.roll(layer, dy, 0)
+    if wipe is not None:
+        fe = sc(fe); ramp = np.clip((wipe * (W + fe) - np.arange(W)) / fe, 0, 1).astype(np.float32)[None, :, None]; a = a * ramp
+    return (fr * (1 - a) + layer[..., :3] * a).astype(np.uint8)
+
+def shade(fr, amt, power=1.6):
+    if amt <= 0: return fr
+    g = np.linspace(0, 1, H, dtype=np.float32)[:, None, None] ** power
+    return (fr * (1 - amt * 0.6 * g)).astype(np.uint8)
+
+# ---------------- 전환(변신) 효과: 전부 부드러운 이징, 번쩍임·흔들림 없음 ----------------
+def _zoom(img, s):
+    return cv2.warpAffine(img, np.float32([[s, 0, W / 2 * (1 - s)], [0, s, H / 2 * (1 - s)]]), (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+def trans(a, b, u, style, c=None):
+    e = sine_io(u); af, bf = a.astype(np.float32), b.astype(np.float32)
+    if style == 'crosszoom':
+        out = _zoom(a, 1 + 0.22 * e).astype(np.float32) * (1 - e) + _zoom(b, 1.14 - 0.14 * e).astype(np.float32) * e
+    elif style in ('push', 'pushr'):
+        cv_ = np.concatenate([a, b], 1) if style == 'push' else np.concatenate([b, a], 1)
+        off = int(e * W) if style == 'push' else int((1 - e) * W); out = cv_[:, off:off + W].astype(np.float32)
+        out = out * (1 - 0.25 * (1 - e) * (1 if style == 'push' else 0))
+    elif style == 'pushup':
+        cv_ = np.concatenate([a, b], 0); off = int(e * H); out = cv_[off:off + H].astype(np.float32)
+    elif style == 'iris':
+        cx, cy = c if c else (W / 2, H / 2); cx = min(max(cx, 0), W); cy = min(max(cy, 0), H)
+        R = math.hypot(max(cx, W - cx), max(cy, H - cy)); r = e * (R + 40 * S); fe = 36 * S
+        dist = np.hypot(xx - cx, yy - cy); m = np.clip((r - dist) / fe, 0, 1)[..., None]
+        out = _zoom(a, 1 + 0.04 * e).astype(np.float32) * (1 - m) + bf * m
+    elif style == 'blinds':
+        n = 8; sw = W / n; m = np.zeros(W, np.float32)
+        for k in range(n):
+            p = min(1, max(0, (u * 1.7 - 0.7 * k / (n - 1)))); p = sine_io(p)
+            x0 = int(k * sw); m[x0:int((k + 1) * sw)] = (np.arange(int((k + 1) * sw) - x0) < p * sw)
+        out = af * (1 - m[None, :, None]) + bf * m[None, :, None]
+    elif style == 'diag':
+        fe = 160 * S; pos = e * (W + H * 0.6 + fe); m = np.clip((pos - (xx + yy * 0.6)) / fe, 0, 1)[..., None]
+        out = af * (1 - m) + bf * m
+    else:
+        out = af * (1 - e) + bf * e
+    return np.clip(out, 0, 255).astype(np.uint8)
+STYLES = ['iris', 'push', 'blinds', 'crosszoom', 'diag', 'pushup', 'pushr']
+
+# ---------------- 샷 렌더러 ----------------
+MODES = ['push', 'drift_r', 'pull', 'drift_l']
+GAP = 3 * S
+def slide_in(panel, dx, dy, e):
+    h, w = panel.shape[:2]
+    return panel, int(dx * (1 - e) * w), int(dy * (1 - e) * h)
+
+def paste_panel(fr, panel, x, y):
+    h, w = panel.shape[:2]; x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
+    if x1 > x0 and y1 > y0: fr[y0:y1, x0:x1] = panel[y0 - y:y1 - y, x0 - x:x1 - x]
+
+def render_event(ev, lf):
+    k = ev['kind']; nf = ev['nb'] * BEAT
+    if k == 'black': return np.zeros((H, W, 3), np.uint8), None
+    if k == 'full' or k == 'title':
+        fr, face = camera(ev['p'], lf, nf, ev['mode'], ev['zoom'], ev.get('cur', 'io'))
+        if k == 'title': fr = (fr.astype(np.float32) * 0.5).astype(np.uint8)
+        return fr, face
+    if k == 'chapter': return np.zeros((H, W, 3), np.uint8), None
+    # 분할 화면: 패널들이 서로 다른 방향에서 미끄러져 들어와 자리를 잡고, 각자 카메라가 움직임
+    cols, rows = {'split2': (2, 1), 'tri': (3, 1), 'grid4': (2, 2)}[k]
+    pw, ph = W // cols, H // rows
+    fr = np.zeros((H, W, 3), np.uint8)
+    for i, p in enumerate(ev['ps']):
+        r, c = divmod(i, cols); delay = 4 * i
+        e = sine_io((lf - delay) / 14.0)
+        img, _ = camera(p, lf, nf, MODES[(i + ev['i']) % 4], 0.16, 'io', pw - GAP, ph - GAP, panel=True)
+        if k == 'grid4': dx, dy = (-1 if c == 0 else 1), (-1 if r == 0 else 1)
+        else: dx, dy = 0, (-1 if i % 2 == 0 else 1)
+        ox = c * pw + GAP // 2 + int(dx * (1 - e) * W * 0.5 * (1 if k == 'grid4' else 0)); oy = r * ph + GAP // 2 + int(dy * (1 - e) * H)
+        paste_panel(fr, img, ox, oy)
+    return fr, None
+
+# ---------------- 타임라인 ----------------
+EV = []     # 이벤트 목록 (박 단위)
+def add(kind, b0, nb, **kw): EV.append(dict(kind=kind, b0=b0, nb=nb, i=len(EV), **kw)); return b0 + nb
+
+# PART 1 : 0~36박 (21.6초)
+b = 0
+b = add('black', b, 1)
+pl = iter(p1)
+b = add('full', b, 4, p=next(pl), mode='push', zoom=0.20, cur='in')
+b = add('full', b, 3, p=next(pl), mode='drift_r', zoom=0.16)
+b = add('full', b, 3, p=next(pl), mode='pull', zoom=0.18)
+b = add('full', b, 2, p=next(pl), mode='push', zoom=0.14, cur='out')
+b = add('full', b, 2, p=next(pl), mode='drift_l', zoom=0.14)
+b = add('grid4', b, 4, ps=[next(pl) for _ in range(4)])
+for j in range(6): b = add('full', b, 1, p=next(pl), mode=MODES[j % 4], zoom=0.12, cur='out')
+b = add('full', b, 2, p=next(pl), mode='push', zoom=0.12)
+b = add('title', b, 8, p=next(pl), mode='push', zoom=0.10)
+b = add('black', b, 1)
+assert b == 36, b
+
+# PART 2 : 36박~ 챕터 카드 4박 + 일요일 8번 × 11박 + 마무리 4박 = 132박
+b = add('chapter', b, 4)
+DATES = []
+for al in ALB[:8]:
+    pool = sorted([p for p in P if p['album'] == al['id'] and p['hmax'] >= 0.05 and p['ids'] and p['pid'] not in used], key=score, reverse=True)
+    picks = []
+    for p in pool:
+        if len(picks) >= 7: break
+        if any(abs(q['pid'] - p['pid']) <= 2 and set(q['ids']) & set(p['ids']) for q in picks): continue
+        if any(usage.get(i, 0) >= 3 for i in p['ids']): continue
+        picks.append(p)
+        for i in p['ids']: usage[i] = usage.get(i, 0) + 1
+    picks = sorted(picks[:7], key=score, reverse=True)
+    # 구성: 단독3박 · 2분할 3박 · 단독 2박 · 3분할 3박 (사진이 모자라면 뒤에서부터 줄이고 단독 샷을 늘림)
+    pieces = [['full', 3, 1], ['split2', 3, 2], ['full', 2, 1], ['tri', 3, 3]]
+    while sum(x[2] for x in pieces) > len(picks) and len(pieces) > 1: pieces.pop()
+    extra = 11 - sum(x[1] for x in pieces)
+    pieces[0][1] += extra
+    DATES.append((al, picks, pieces))
+dates_info = []; MODE_I = 0
+for al, picks, pieces in DATES:
+    it = iter(picks); start_b = b
+    for pi, (kind, nb, need) in enumerate(pieces):
+        ps = [next(it) for _ in range(need)]
+        date_str = al['at']
+        if kind == 'full': b = add('full', b, nb, p=ps[0], mode=MODES[MODE_I % 4], zoom=0.14 + 0.04 * (MODE_I % 3), cur='io' if MODE_I % 2 else 'out', date=date_str, name=al['name'])
+        else: b = add(kind, b, nb, ps=ps, date=date_str, name=al['name'])
+        MODE_I += 1
+b = add('full', b, 4, p=max(sum([d[1] for d in DATES], []), key=lambda p: p['hmax']), mode='pull', zoom=0.18, date=DATES[-1][0]['at'], name=DATES[-1][0]['name'], outro=True)
+assert b == 132, b
+TOTAL_B = b; TOTAL_F = TOTAL_B * BEAT
+for k, ev in enumerate(EV):    # 전환 스타일/길이
+    ev['style'] = STYLES[k % len(STYLES)]
+    ev['tr'] = 0 if ev['kind'] in ('black',) else min(14, ev['nb'] * BEAT // 2 - 1)
+    if ev['kind'] == 'full' and ev['nb'] == 1: ev['tr'] = 8
+    if ev['kind'] == 'full' and ev['nb'] == 1: ev['style'] = ['push', 'pushr'][k % 2]
+EV[1]['style'] = 'iris'; EV[1]['tr'] = 20
+
+def ev_at(f):
+    for i, ev in enumerate(EV):
+        if ev['b0'] * BEAT <= f < (ev['b0'] + ev['nb']) * BEAT: return i
+    return len(EV) - 1
+
+# ---------------- 시간 흐름 표시 (HUD) ----------------
+MARGIN = sc(52); LINE_Y = H - sc(30); BAR_X0, BAR_X1 = MARGIN, W - MARGIN
+def day_x(date):
+    import datetime
+    d = datetime.date.fromisoformat(date); frac = (d.timetuple().tm_yday - 1) / 365.0
+    return BAR_X0 + (BAR_X1 - BAR_X0) * frac
+def hud_static(month):
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    for m in range(1, 13):
+        x = BAR_X0 + (BAR_X1 - BAR_X0) * (m - 1) / 12.0
+        cur = m == month
+        d.line([x, LINE_Y - sc(5 if cur else 3), x, LINE_Y + sc(5 if cur else 3)], fill=(255, 255, 255, 255 if cur else 150), width=max(1, S * (2 if cur else 1)))
+        d.text((x + sc(4), LINE_Y + sc(14)), f'{m}', font=F(BOLD if cur else MED, 13 if cur else 11), fill=(255, 255, 255, 255 if cur else 150), anchor='lm')
+    return np.array(im)
+HUD_S = {m: hud_static(m) for m in range(1, 13)}
+_DT = {}
+def date_layer(date, name):
+    k = (date, name)
+    if k not in _DT:
+        im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im); y = H - sc(64)
+        m, dd = int(date[5:7]), int(date[8:10])
+        w1 = tracked(d, (MARGIN + sc(1), y + sc(1.5)), f'{m}월 {dd}일', F(BOLD, 26), (0, 0, 0, 120), 1 * S, 'l')
+        tracked(d, (MARGIN, y), f'{m}월 {dd}일', F(BOLD, 26), (255, 255, 255, 255), 1 * S, 'l')
+        tracked(d, (MARGIN + w1 + sc(16), y + sc(2)), name, F(MED, 18), (255, 255, 255, 220), 2 * S, 'l')
+        _DT[k] = np.array(im)
+    return _DT[k]
+DATE_EVS = [(ev['b0'] * BEAT, ev['date'], ev['name']) for ev in EV if 'date' in ev]
+HUD_START = EV[[e['kind'] for e in EV].index('chapter')]['b0'] * BEAT + 4 * BEAT
+def hud(fr, f):
+    if f < HUD_START or not DATE_EVS: return fr
+    cur = max([x for x in DATE_EVS if x[0] <= f] or [DATE_EVS[0]], key=lambda x: x[0])
+    ci = DATE_EVS.index(cur); prev = DATE_EVS[ci - 1] if ci > 0 else cur
+    tt = min(1, (f - cur[0]) / 16.0); e = sine_io(tt)
+    px = day_x(prev[1]) + (day_x(cur[1]) - day_x(prev[1])) * e
+    month = int(cur[1][5:7])
+    out = shade(fr, 0.75, 1.2); out = put_layer(out, HUD_S[month], 1.0)
+    o = np.ascontiguousarray(out)
+    cv2.line(o, (BAR_X0, LINE_Y), (BAR_X1, LINE_Y), (255, 255, 255), max(1, S), cv2.LINE_AA)        # 1년 막대(옅게)는 아래에서 덮음
+    o2 = o.copy()
+    cv2.line(o2, (BAR_X0, LINE_Y), (int(px), LINE_Y), (255, 214, 120), max(2, 2 * S), cv2.LINE_AA)
+    cv2.circle(o2, (int(px), LINE_Y), sc(6), (255, 214, 120), -1, cv2.LINE_AA)
+    out = cv2.addWeighted(o, 0.0, o2, 1.0, 0)
+    # 날짜 글자: 새 날짜가 되면 위로 살짝 올라오며 나타남
+    out = put_layer(out, date_layer(cur[1], cur[2]), e, dy=int((1 - e) * sc(10)))
+    return out
+
+# 월 배너 (1월, 2월)
+BANNERS = []
+seen_m = set()
+for ev in EV:
+    if 'date' in ev:
+        m = int(ev['date'][5:7])
+        if m not in seen_m: seen_m.add(m); BANNERS.append((ev['b0'] * BEAT, m))
+MONTH_SUB = {1: '새해, 반가운 얼굴들', 2: '겨울, 새 친구들과 함께'}
+_BL = {}
+def banner_layer(m):
+    if m not in _BL:
+        im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        f1 = F(XB, 190); f2 = F(XB, 70); f3 = F(MED, 26)
+        num = str(m); wn = d.textlength(num, font=f1)
+        x0 = sc(70); y0 = sc(205)
+        for dx, dy, col in ((3 * S, 4 * S, (0, 0, 0, 110)), (0, 0, (255, 255, 255, 255))):
+            d.text((x0 + dx, y0 + dy), num, font=f1, fill=col, anchor='lm'); d.text((x0 + wn + sc(8) + dx, y0 + sc(44) + dy), '월', font=f2, fill=col, anchor='lm')
+        tracked(d, (x0 + sc(4), y0 + sc(120)), MONTH_SUB[m], f3, (255, 255, 255, 235), 3 * S, 'l')
+        d.rectangle([x0 + sc(4), y0 + sc(96), x0 + sc(4) + sc(90), y0 + sc(98)], fill=(242, 179, 61, 255))
+        _BL[m] = np.array(im)
+    return _BL[m]
+def banner(fr, f):
+    for s0, m in BANNERS:
+        lf = f - s0
+        if 0 <= lf < 3 * BEAT + 12:
+            a_in = min(1, lf / 20.0); a_out = min(1, max(0, (3 * BEAT + 12 - lf) / 12.0)); dim = min(a_in, a_out)
+            fr = (fr.astype(np.float32) * (1 - 0.38 * dim)).astype(np.uint8)
+            return put_layer(fr, banner_layer(m), min(1, a_out), wipe=min(1, lf / 24.0))
+    return fr
+
+# ---------------- 문구 ----------------
+L_T1 = text_layer([('함께 걸어온 시간,', XB, 46, (255, 255, 255, 255), 232, 4)])
+L_T2 = text_layer([('우리 안에 남은 이야기', XB, 46, (255, 255, 255, 255), 292, 4)])
+L_YEAR = text_layer([('2026  ·  잠실새내교회 유년부', MED, 17, (240, 240, 240, 255), 352, 6)])
+L_CH_A = text_layer([('PART 2', MED, 15, (190, 190, 190, 255), 222, 10)])
+L_CH_B = text_layer([('함께 시작한 시간', XB, 58, (255, 255, 255, 255), 278, 4)])
+L_CH_C = text_layer([('2026. 1월 - 2월', MED, 18, (242, 179, 61, 255), 336, 5)])
+
+def overlays(fr, f):
+    ev = EV[ev_at(f)]; lf = f - ev['b0'] * BEAT
+    if ev['kind'] == 'title':
+        fr = put_layer(fr, L_T1, 1.0, wipe=min(1, lf / 30.0), dy=0)
+        fr = put_layer(fr, L_T2, 1.0, wipe=min(1, max(0, (lf - 26) / 34.0)))
+        ln = int(sc(120) * sine_io(max(0, (lf - 56) / 24.0)))
+        if ln: fr[sc(326):sc(326) + 2 * S, W // 2 - ln // 2:W // 2 + ln // 2] = (242, 179, 61)
+        fr = put_layer(fr, L_YEAR, min(1, max(0, (lf - 70) / 20.0)))
+    return fr
+
+def chapter_frame(lf, nf):
+    fr = np.zeros((H, W, 3), np.uint8)
+    fr = put_layer(fr, L_CH_A, min(1, lf / 14.0))
+    fr = put_layer(fr, L_CH_B, 1.0, wipe=min(1, max(0, (lf - 6) / 30.0)))
+    ln = int(sc(160) * sine_io(max(0, (lf - 22) / 24.0)))
+    if ln: fr[sc(314):sc(314) + 2 * S, W // 2 - ln // 2:W // 2 + ln // 2] = (242, 179, 61)
+    fr = put_layer(fr, L_CH_C, min(1, max(0, (lf - 34) / 16.0)))
+    a_out = min(1, max(0, (nf - lf) / 14.0))
+    return (fr.astype(np.float32) * a_out).astype(np.uint8)
+
+FACE0 = {}
+def base_frame(i, lf):
+    ev = EV[i]
+    if ev['kind'] == 'chapter': return chapter_frame(lf, ev['nb'] * BEAT), None
+    return render_event(ev, lf)
+
+def frame(f):
+    i = ev_at(f); ev = EV[i]; lf = f - ev['b0'] * BEAT
+    fr, face = base_frame(i, lf)
+    tr = ev['tr']
+    if lf < tr and i > 0:
+        pv = EV[i - 1]; pf, _ = base_frame(i - 1, pv['nb'] * BEAT - 1 + lf + 1)
+        if i not in FACE0: FACE0[i] = base_frame(i, 0)[1]
+        c = FACE0[i]
+        fr = trans(pf, fr, (lf + 1) / (tr + 1), ev['style'], c)
+    # 암전(파트 끝)
+    last = EV[-1]
+    if ev['kind'] == 'black' and i > 0 and lf == 0: pass
+    fr = grade(fr) if ev['kind'] not in ('black', 'chapter') else fr
+    fr = overlays(fr, f)
+    fr = banner(fr, f)
+    fr = hud(fr, f)
+    if i == len(EV) - 1:                                  # 마지막 1박은 서서히 암전
+        fo = (ev['nb'] * BEAT - lf) / float(BEAT); fr = (fr.astype(np.float32) * min(1, max(0, fo))).astype(np.uint8)
+    return fr
+
+def energy_list():
+    out = []
+    for bb in range(0, TOTAL_B, 4):
+        if bb < 5: e = 0.3
+        elif bb < 15: e = 0.55
+        elif bb < 27: e = 0.8
+        elif bb < 35: e = 0.45
+        elif bb < 40: e = 0.2
+        elif bb < 128: e = 0.78 + 0.18 * (bb - 40) / 88
+        else: e = 0.4
+        out.append(round(e, 2))
+    return out
+
+def render(out):
+    ff = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
+                           '-c:v', 'libx264', '-crf', '17' if S > 1 else '22', '-preset', 'slow' if S > 1 else 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], stdin=subprocess.PIPE)
+    for f in range(TOTAL_F):
+        ff.stdin.write(np.ascontiguousarray(frame(f)).tobytes())
+        if f % 300 == 0: print(f'{f}/{TOTAL_F}', file=sys.stderr, flush=True)
+    ff.stdin.close(); ff.wait()
+    json.dump(dict(bpm=BPM, total_beats=TOTAL_B, energy=energy_list(), cuts=[ev['b0'] for ev in EV]), open('cues2.json', 'w'))
+    json.dump({'part1': [p['full'] for p in p1], 'part2': [p['full'] for d in DATES for p in d[1]]}, open('selection2.json', 'w', encoding='utf-8'), ensure_ascii=False)
+
+if __name__ == '__main__':
+    render(sys.argv[1] if len(sys.argv) > 1 else 'sample2_silent.mp4')

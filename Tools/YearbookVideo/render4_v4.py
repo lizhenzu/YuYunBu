@@ -1,0 +1,360 @@
+# 유년부 2026 회고 — 방식 3 전체판 (폴더당 ~10장, 고정 무대 + 느린 디졸브, 떨림 없음)
+#   1년이 하나의 긴 복도. 카메라가 복도를 걸어가고 사진은 멀리서 다가와 걸린다. 지나간 사진은 흐려져 왼쪽 '추억 더미'로 쌓인다.
+#   하단의 얇은 52주 눈금 + 움직이는 점이 시간표. 흔들림·번쩍임 없음(모든 움직임은 pchip 이징).
+#   python render3.py out_silent.mp4   (작업 폴더에서) ,  YB_SCALE=2 → 1080p
+import json, math, os, random, subprocess, sys, datetime, functools
+import numpy as np, cv2
+from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
+from scipy.interpolate import PchipInterpolator
+
+S = int(os.environ.get('YB_SCALE', '1'))
+W, H, FPS = 960 * S, 540 * S, 30
+DUR = float(os.environ.get('YB_SECONDS', '60')); TOTAL_F = int(DUR * FPS)
+FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts') + '/'
+def sc(v): return int(round(v * S))
+def F(name, size): return ImageFont.truetype(FONT + name, max(1, int(size * S)))
+MED, BOLD, XB = 'Pretendard-Medium.otf', 'Pretendard-Bold.otf', 'Pretendard-ExtraBold.otf'
+def jl(path):
+    raw = open(path, 'rb').read()
+    try: return json.loads(raw.decode('utf-8'))
+    except UnicodeDecodeError: return json.loads(raw.decode('cp949'))
+
+# ---------------- 자료 ----------------
+P = jl('photos.json'); EMB = jl('emb_thumbs.json'); ALB = jl('albums.json'); ALBD = {a['id']: a for a in ALB}
+for p in P: p['month'] = int(p['adate'][5:7]); p['day'] = int(p['adate'][8:10])
+cents, cnt = [], []
+for p in P:
+    ids = []
+    for f in EMB.get(p['th'], []):
+        b = f['b']
+        if (b[3] - b[1]) / 300 < 0.08: continue
+        e = np.array(f['e'])
+        if cents:
+            sims = np.array(cents) @ e; k = int(sims.argmax())
+            if sims[k] > 0.42:
+                cents[k] = (cents[k] * cnt[k] + e); cents[k] /= np.linalg.norm(cents[k]); cnt[k] += 1; ids.append(k); continue
+        cents.append(e); cnt.append(1); ids.append(len(cents) - 1)
+    p['ids'] = ids; p['faces'] = [f['b'] for f in EMB.get(p['th'], [])]
+def score(p):
+    h = min(p['hmax'], 0.35)
+    return h * 3 + min(len(p['ids']), 3) * 0.10 + math.log1p(p['sharp']) * 0.14 - (0.3 if p['hmax'] > 0.55 else 0)
+used, usage = set(), {}
+SHARP_MED = float(np.percentile([p['sharp'] for p in P], 60))
+def take(albums, n, minh=0.08, key=score):
+    """앨범들에서 중복 없이 n장 (같은 사진은 영상 전체에서 1번만)"""
+    pool = sorted([p for p in P if p['album'] in albums and p['pid'] not in used and ((p['hmax'] >= minh and p['ids']) or (not p['ids'] and p['sharp'] >= SHARP_MED))], key=key, reverse=True)
+    out = []
+    for p in pool:
+        if len(out) >= n: break
+        if any(usage.get(i, 0) >= 14 for i in p['ids']): continue
+        if any(q['album'] == p['album'] and (abs(q['pid'] - p['pid']) <= 2 and (set(q['ids']) & set(p['ids']) or not p['ids'] or not q['ids'])) for q in out): continue
+        out.append(p); used.add(p['pid'])
+        for i in p['ids']: usage[i] = usage.get(i, 0) + 1
+    return out
+
+
+# ---------------- 구성: 폴더(날짜)마다 ~10장 → 장면 4개 (duo / four / two / two ...) ----------------
+FL, SCN, T0 = 0.9, 2.5, float(os.environ.get('YB_T0', '2.5'))        # 디졸브 1.2초, 한 장면 4.5초, 인트로 4.6초
+def doy(d): return datetime.date.fromisoformat(d).timetuple().tm_yday
+def plain(ps): return [(q, 'C') for q in ps if q]
+def duo(ps):
+    ps = sorted([q for q in ps if q], key=score, reverse=True)
+    return [(ps[0], 'C')] + ([(ps[1], 'R')] if len(ps) > 1 else []) if ps else []
+import bisect
+@functools.lru_cache(maxsize=None)
+def aspect(pid):
+    p = next(q for q in P if q['pid'] == pid); im = Image.open(p['th']); return im.width / im.height
+DURL = {'one': 2.2, 'pair': 2.7, 'three': 4.5, 'card': 1.8}
+EVD = {'one': 3.0, 'pair': 3.5}
+SKETCH = bool(os.environ.get('YB_SKETCH'))      # 스케치: 3분 미만으로 휙 훑어보기
+MSGD = 2.6
+if SKETCH: FL = 0.3; DURL = {'one': 0.7, 'pair': 0.9, 'three': 2.0, 'card': 0.7}; EVD = {}; MSGD = 1.5
+def title_of(name):
+    a = name.split('_')
+    if a[0] == '주일예배': return a[1] if len(a) > 1 else None
+    return a[0]
+def kdate(d): d = datetime.date.fromisoformat(d); return f'{d.year}. {d.month}. {d.day}'
+SC = []
+albs = [a for a in sorted(ALB, key=lambda a: (a['at'], a['id'])) if a['name'] != '필수사진']
+groups = {}
+for a in albs:
+    ti = title_of(a['name'])
+    if ti: groups.setdefault(ti, []).append(a['at'])
+for a in albs:
+    ps = sorted(take([a['id']], 10 if title_of(a['name']) else 8, minh=0.03), key=lambda p: p['pid'])
+    if not ps: continue
+    ti = title_of(a['name']); d = a['at']
+    cap = f"{int(d[5:7])}월 {int(d[8:10])}일 · " + a['name'].replace('_', ' ')
+    if ti:
+        g = groups[ti]; sub = kdate(g[0]) if g[0] == g[-1] else f'{kdate(g[0])} - {g[-1][5:7].lstrip("0")}. {g[-1][8:10].lstrip("0")}'
+    else: sub = None
+    Ls = [p for p in ps if aspect(p['pid']) >= 1.1]; Ps = [p for p in ps if aspect(p['pid']) < 1.1]; turn = 0
+    while Ls or Ps:      # 가로 사진은 1장 크게, 세로 사진은 2장 나란히 — 번갈아
+        if (turn % 2 == 0 and Ls) or not Ps: grp = [Ls.pop(0)]
+        else: grp = [Ps.pop(0)] + ([Ps.pop(0)] if Ps else [])
+        turn += 1; lay = 'pair' if len(grp) == 2 else 'one'
+        SC.append(dict(date=d, label=cap, title=ti, sub=sub, layout=lay, photos=plain(grp), ev=bool(ti)))
+MP = sorted([p for p in P if ALBD[p['album']]['name'] == '필수사진'], key=lambda p: p['pid'])
+for p in MP: used.add(p['pid'])
+SC.append(dict(date='2026-12-31', label='2026 · 함께한 우리', title=None, sub=None, layout='three', photos=plain(MP[:3])))
+_m = 0; _SC2 = []
+for s in SC:
+    mo = int(s['date'][5:7])
+    if mo != _m and s['layout'] != 'three':
+        _m = mo; _SC2.append(dict(date=s['date'][:8] + '01' if mo > 1 else '2026-01-01', label=None, title=None, sub=None, layout='card', photos=[], month=mo))
+    _SC2.append(s)
+SC = _SC2
+_t = T0
+for i, s in enumerate(SC):
+    s['dur'] = (EVD.get(s['layout'], DURL[s['layout']]) if s.get('ev') else DURL[s['layout']])
+    if i + 1 < len(SC) and SC[i + 1]['layout'] == 'card': s['dur'] += (0.1 if SKETCH else 0.4)
+    s['t0'] = _t; _t += s['dur']
+T0S = [s['t0'] for s in SC]
+TX0 = _t + FL
+MSG = ['함께여서 행복했습니다.', '우리의 이야기는 여기서 끝나지 않습니다.', '2027년, 새로운 이야기로 다시 만나요.']
+DUR = TX0 + MSGD * len(MSG) + 1.0; TOTAL_F = int(DUR * FPS)
+if os.environ.get('YB_LIMIT'): TOTAL_F = int(os.environ['YB_LIMIT'])
+print('장면', len(SC), '사진', sum(len(s['photos']) for s in SC), '길이(초)', round(DUR), file=sys.stderr)
+BORD = max(3, int(round(4 * S)))
+
+# ---------------- 스프라이트 (흰 테두리 사진 + 그림자, 블러 3단계) ----------------
+BORD = max(3, int(round(4 * S)))
+@functools.lru_cache(maxsize=80)
+def photo_img(pid):
+    p = next(q for q in P if q['pid'] == pid)
+    thim = ImageOps.exif_transpose(Image.open(p['th'])).convert('RGB')
+    im = ImageOps.exif_transpose(Image.open(p['full'])).convert('RGB')
+    if im.height > 900 * S: im = im.resize((int(im.width * 900 * S / im.height), 900 * S), Image.LANCZOS)
+    fsc = im.height / thim.height
+    if p['faces']:
+        fb = np.array(p['faces'], np.float32) * fsc; cx = float((fb[:, 0].min() + fb[:, 2].max()) / 2)
+    else: cx = im.width / 2
+    ar = im.width / im.height; tgt = min(1.75, max(0.72, ar))
+    if abs(ar - tgt) > 0.01:                    # 너무 긴 사진은 얼굴 중심으로 잘라 비율 제한
+        nw = int(im.height * tgt); l = int(min(max(0, cx - nw / 2), im.width - nw)); im = im.crop((l, 0, l + nw, im.height))
+    return im
+
+TINT = np.array([1.03, 1.0, 0.95], np.float32)
+def warm(arr):
+    x = arr.astype(np.float32) / 255.0
+    lum = float(x.mean()); gam = float(np.clip(math.log(0.46) / math.log(max(lum, 0.05)), 0.75, 1.35)); x = np.power(np.clip(x, 0, 1), gam)   # 노출 정규화
+    ch = x.reshape(-1, 3).mean(0); gw = ch.mean() / np.maximum(ch, 1e-3); x = x * (1 + 0.6 * (np.clip(gw, 0.85, 1.18) - 1))                 # 회색세계 화이트밸런스 60%
+    x = np.clip(x, 0, 1); x = x + 0.10 * (x - 0.5) * (1 - np.abs(2 * x - 1))
+    g = x.mean(2, keepdims=True); x = g + (x - g) * 0.96
+    return np.clip(x * TINT * 255, 0, 255).astype(np.uint8)
+
+_SPR = {}
+def sprite(pid, h):
+    """반환: 블러 레벨별 RGBA 리스트 (0=선명 ... 3=아주 흐림)"""
+    k = (pid, h)
+    if k in _SPR: return _SPR[k]
+    im = photo_img(pid); w = int(h * im.width / im.height)
+    ph = np.array(im.resize((w, h), Image.LANCZOS)); ph = warm(ph)
+    fr = cv2.copyMakeBorder(ph, BORD, BORD, BORD, BORD, cv2.BORDER_CONSTANT, value=(246, 243, 236))
+    fh, fw = fr.shape[:2]; pad = sc(22)
+    sh = np.zeros((fh + 2 * pad, fw + 2 * pad), np.float32); sh[pad + sc(7):pad + sc(7) + fh, pad:pad + fw] = 0.55
+    sh = cv2.GaussianBlur(sh, (0, 0), sc(9))
+    rgba = np.zeros((fh + 2 * pad, fw + 2 * pad, 4), np.uint8); rgba[..., 3] = (sh * 255).astype(np.uint8)
+    rgba[pad:pad + fh, pad:pad + fw, :3] = fr; rgba[pad:pad + fh, pad:pad + fw, 3] = 255
+    lv = [rgba]
+    _SPR[k] = lv
+    if len(_SPR) > 70: _SPR.pop(next(iter(_SPR)))
+    return lv
+
+def text_sprite(txt, size, fn=XB, col=(255, 255, 255)):
+    f = F(fn, size); d0 = ImageDraw.Draw(Image.new('RGBA', (4, 4)))
+    bb = d0.textbbox((0, 0), txt, font=f, anchor='lm'); w, h = bb[2] - bb[0] + sc(40), bb[3] - bb[1] + sc(40)
+    im = Image.new('RGBA', (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    d.text((w // 2 + sc(3), h // 2 + sc(4)), txt, font=f, fill=(0, 0, 0, 110), anchor='mm'); d.text((w // 2, h // 2), txt, font=f, fill=col + (255,), anchor='mm')
+    a = np.array(im); return [a, cv2.GaussianBlur(a, (0, 0), 2 * S), cv2.GaussianBlur(a, (0, 0), 4 * S), cv2.GaussianBlur(a, (0, 0), 7 * S)]
+
+# ---------------- 배경 ----------------
+yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+top = np.array([14, 22, 38], np.float32); bot = np.array([24, 38, 62], np.float32)
+BG = (top + (bot - top) * (yy / H)[..., None])
+glow = np.exp(-(((xx - W / 2) / (W * 0.55)) ** 2 + ((yy - H * 0.47) / (H * 0.5)) ** 2)) * 14
+BG = np.clip(BG + glow[..., None], 0, 255)
+VIG = (1 - 0.32 * (((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / 2)[..., None].astype(np.float32)
+BG = (BG * VIG).astype(np.uint8)
+
+def blit(fr, card, cx, cy, alpha=1.0, dark=0.0):
+    h, w = card.shape[:2]; x, y = int(cx - w / 2), int(cy - h / 2)
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
+    if x1 <= x0 or y1 <= y0 or alpha <= 0.002: return
+    c = card[y0 - y:y1 - y, x0 - x:x1 - x]; a = c[..., 3:4].astype(np.float32) / 255.0 * alpha
+    reg = fr[y0:y1, x0:x1].astype(np.float32); src = c[..., :3].astype(np.float32) * (1 - dark)
+    fr[y0:y1, x0:x1] = (reg * (1 - a) + src * a).astype(np.uint8)
+
+HOR = 0.492; MARGIN_PHOTO = sc(36)
+def build_items():
+    GAPX = sc(24); res = []
+    def wid(p, h): im = photo_img(p['pid']); return int(h * im.width / im.height) + 2 * BORD
+    for si, s in enumerate(SC):
+        ph = [q[0] for q in s['photos']]; its = []; n = len(ph); h = (0.75 if n < 3 else 0.50) * H
+        ws = [wid(p, h) for p in ph]
+        while sum(ws) + GAPX * (n - 1) > W - 2 * MARGIN_PHOTO: h *= 0.97; ws = [wid(p, h) for p in ph]
+        x = (W - sum(ws) - GAPX * (n - 1)) / 2
+        for p, w in zip(ph, ws): its.append(dict(cx=x + w / 2, dy=0.0, pid=p['pid'], h=int(h))); x += w + GAPX
+        res.append(its)
+    return res
+ITEMS = build_items()
+
+# ---------------- 문구 / HUD ----------------
+_TL = {}
+def tlayer(txt, size, fn=BOLD, col=(255, 255, 255), track=0):
+    k = (txt, size, fn, col, track)
+    if k not in _TL:
+        f = F(fn, size); d0 = ImageDraw.Draw(Image.new('RGBA', (4, 4)))
+        wd = [d0.textlength(c, font=f) for c in txt]; w = int(sum(wd) + track * S * (len(txt) - 1)) + sc(24); h = int(size * S * 1.6)
+        im = Image.new('RGBA', (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(im); x = sc(12)
+        for c, cw in zip(txt, wd):
+            d.text((x + 1.5 * S, h / 2 + 2 * S), c, font=f, fill=(0, 0, 0, 120), anchor='lm'); d.text((x, h / 2), c, font=f, fill=col + (255,), anchor='lm'); x += cw + track * S
+        _TL[k] = np.array(im)
+    return _TL[k]
+
+MARGIN = sc(64); LINE_Y = H - sc(23)
+BAR_X0, BAR_X1 = MARGIN, W - MARGIN
+C_TEXT2 = (159, 176, 201); C_NOW = (255, 211, 107); C_EV = (255, 138, 91)
+def day_x(d): return BAR_X0 + (BAR_X1 - BAR_X0) * (d - 1) / 365.0
+EVENTS = [('2026-02-27', '겨울성경학교', 0), ('2026-05-03', '어린이주일', 0), ('2026-07-31', '여름수련회', 0), ('2026-09-04', '금요기도회', 1), ('2026-09-27', '윷놀이', 0),
+          ('2026-11-08', '감사트리', 0), ('2026-11-15', '추수감사', 1), ('2026-11-21', '드림스쿨', 2), ('2026-12-20', '성탄발표회', 0)]
+MON_START = [datetime.date(2026, m, 1).timetuple().tm_yday for m in range(1, 13)] + [366]
+def hud_static():
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    d.line([BAR_X0, LINE_Y, BAR_X1, LINE_Y], fill=(255, 255, 255, 50), width=max(1, S))             # 트랙
+    for wk in range(53):                                                                                # 주 눈금(작게)
+        x = BAR_X0 + (BAR_X1 - BAR_X0) * wk / 52.0
+        d.line([x, LINE_Y - sc(2), x, LINE_Y + sc(2)], fill=(159, 176, 201, 90), width=max(1, S))
+    for m in range(12):                                                                                 # 월 경계 눈금(크게) + 월 이름(구간 중앙)
+        x0, x1 = day_x(MON_START[m]), day_x(MON_START[m + 1])
+        d.line([x0, LINE_Y - sc(5), x0, LINE_Y + sc(5)], fill=(200, 212, 230, 190), width=max(1, int(1.5 * S)))
+        d.text(((x0 + x1) / 2, LINE_Y + sc(13)), f'{m + 1}월', font=F(MED, 13), fill=C_TEXT2 + (235,), anchor='mm')
+    return np.array(im)
+HUD0 = hud_static()
+def layer_over(fr, layer, alpha=1.0):
+    a = layer[..., 3:4].astype(np.float32) / 255.0 * alpha
+    return (fr * (1 - a) + layer[..., :3] * a).astype(np.uint8)
+def put_at(fr, lay, cx, cy, alpha=1.0): blit(fr, lay, cx, cy, alpha)
+def put_left(fr, lay, x, cy, alpha=1.0): blit(fr, lay, x - sc(12) + lay.shape[1] / 2, cy, alpha)
+BAND = np.clip(np.linspace(0, 1, sc(70))[:, None, None] ** 1.3 * 0.62, 0, 1).astype(np.float32)
+def smooth(x): x = min(1.0, max(0.0, x)); return x * x * (3 - 2 * x)
+
+
+_PL = {}
+def pill(lines):
+    k = tuple(lines)
+    if k not in _PL:
+        arrs = [tlayer(*l) for l in lines]; w = max(a.shape[1] for a in arrs) + sc(10); h = sum(a.shape[0] for a in arrs) - sc(4)
+        bg = Image.new('RGBA', (w, h), (0, 0, 0, 0)); ImageDraw.Draw(bg).rounded_rectangle([0, 0, w - 1, h - 1], radius=sc(10), fill=(8, 14, 26, 150))
+        y = sc(-2)
+        for a in arrs:
+            bg.alpha_composite(Image.fromarray(a), ((w - a.shape[1]) // 2, max(0, y))) if y >= 0 else bg.alpha_composite(Image.fromarray(a).crop((0, -y, a.shape[1], a.shape[0])), ((w - a.shape[1]) // 2, 0)); y += a.shape[0] - sc(2)
+        _PL[k] = np.array(bg)
+    return _PL[k]
+
+def hud(fr, d, alpha=1.0):
+    base = fr; fr = fr.copy()
+    h = BAND.shape[0]; fr[H - h:] = (fr[H - h:] * (1 - BAND) + np.array([8, 14, 26], np.float32) * BAND).astype(np.uint8)
+    fr = layer_over(fr, HUD0, 1.0); px = day_x(d); SH = 4; Q = 1 << SH
+    cur_m = max(m for m in range(12) if MON_START[m] <= d) + 1
+    cv2.line(fr, (int(BAR_X0 * Q), LINE_Y * Q), (int(px * Q), LINE_Y * Q), C_NOW, max(2, 2 * S), cv2.LINE_AA, SH)
+    for ds, nm, lvl in EVENTS:
+        e = doy(ds); x = int(day_x(e)); near = abs(d - e) <= 6; r = sc(6.5 if near else 4.5); y = LINE_Y - sc(10)
+        cv2.fillConvexPoly(fr, np.array([[x, y - r], [x + r, y], [x, y + r], [x - r, y]], np.int32), C_EV, cv2.LINE_AA)
+        if abs(d - e) <= 12: put_at(fr, tlayer(nm, 14, BOLD, C_EV), x, LINE_Y - sc(24) - sc(15) * lvl, 1.0 - smooth((abs(d - e) - 8) / 4.0))
+    ring = fr.copy(); cv2.circle(ring, (int(px * Q), LINE_Y * Q), sc(12) * Q, C_NOW, max(1, S), cv2.LINE_AA, SH); fr = cv2.addWeighted(ring, 0.45, fr, 0.55, 0)
+    cv2.circle(fr, (int(px * Q), LINE_Y * Q), int(sc(6) * Q), C_NOW, -1, cv2.LINE_AA, SH)
+    put_at(fr, tlayer(f'{cur_m}월', 13, XB, (255, 255, 255)), (day_x(MON_START[cur_m - 1]) + day_x(MON_START[cur_m])) / 2, LINE_Y + sc(13), 1.0)
+    return fr if alpha >= 0.999 else cv2.addWeighted(fr, alpha, base, 1 - alpha, 0)
+
+# 행사 표식: 폴더 그룹(행사)의 첫 날짜
+EVENTS = []; _px = -999; _lv = 0
+for ti, g in sorted(groups.items(), key=lambda kv: kv[1][0]):
+    x = day_x(doy(g[0]))
+    _lv = (_lv + 1) % 3 if x - _px < sc(62) else 0; _px = x
+    EVENTS.append((g[0], ti, _lv))
+_dk = sorted({(s['t0'] + s['dur'] / 2, doy(s['date'])) for s in SC}); _tt, _dd = [], []
+for a_, b_ in _dk:
+    if _tt and a_ <= _tt[-1]: continue
+    _tt.append(a_); _dd.append(max(b_, _dd[-1] if _dd else 0))
+DOYT = PchipInterpolator([0.0] + _tt + [TX0], [1] + _dd + [min(365, _dd[-1] + 8)])
+
+NOTITLE = bool(os.environ.get('YB_NOTITLE'))
+@functools.lru_cache(maxsize=4)
+def backdrop(k):
+    im = photo_img(ITEMS[k][0]['pid']); ar = im.width / im.height; tw, th = W // 4, H // 4
+    if ar > tw / th: nw = int(im.height * tw / th); l = (im.width - nw) // 2; im = im.crop((l, 0, l + nw, im.height))
+    else: nh = int(im.width * th / tw); t0 = (im.height - nh) // 2; im = im.crop((0, t0, im.width, t0 + nh))
+    sm = cv2.GaussianBlur(np.array(im.resize((tw, th), Image.BILINEAR)), (0, 0), 7); big = cv2.resize(sm, (W, H), interpolation=cv2.INTER_CUBIC)
+    return np.clip(big.astype(np.float32) * 0.40 * np.array([1.0, 1.0, 1.04], np.float32) + BG.astype(np.float32) * 0.28, 0, 255).astype(np.uint8)
+def month_card(fr, s, a):
+    mo = s['month']; put_at(fr, tlayer(f'{mo}월', 130, XB, C_NOW, 4), W / 2, H * 0.40, a)
+    evs = [nm for ds, nm, l in EVENTS if int(ds[5:7]) == mo]
+    cv2.line(fr, (int(W / 2 - sc(60)), int(H * 0.40 + sc(86))), (int(W / 2 + sc(60)), int(H * 0.40 + sc(86))), (170, 150, 100), max(1, S), cv2.LINE_AA)
+    if evs: put_at(fr, tlayer('   ◆   '.join(evs), 26, BOLD, (255, 255, 255), 2), W / 2, H * 0.40 + sc(120), a)
+    return fr
+def frame(f):
+    t = f / FPS; fr = BG.copy(); capa = {}; tita = {}
+    k0 = bisect.bisect_right(T0S, t) - 1
+    for k in (k0 - 1, k0):
+        if not (0 <= k < len(SC)): continue
+        s = SC[k]; ts = s['t0']
+        a = smooth((t - ts) / FL) * (1 - smooth((t - ts - s['dur']) / FL)) if k < len(SC) - 1 else smooth((t - ts) / FL) * (1 - smooth((t - TX0 + FL) / FL))
+        if a <= 0.003: continue
+        if s['layout'] == 'card': fr = month_card(fr, s, a); continue
+        if ITEMS[k]: fr = cv2.addWeighted(fr, 1 - a, backdrop(k), a, 0)
+        for it in ITEMS[k]:
+            blit(fr, sprite(it['pid'], it['h'])[0], it['cx'], H * HOR + it['dy'] * H, a)
+        capa[s['label']] = min(1.0, capa.get(s['label'], 0) + a)
+        if s['title']: tita[(s['title'], s['sub'])] = min(1.0, tita.get((s['title'], s['sub']), 0) + a)
+    HH = sc(46)
+    if capa:                                         # 상단 헤더 (디자인): 금색 탭 + 큰 날짜 | 행사/예배 이름 ... 오른쪽 행사 제목
+        hb = min(1.0, max(capa.values())); bgc = np.array([8, 14, 26], np.float32)
+        al = (0.94 - 0.16 * np.linspace(0, 1, HH, dtype=np.float32))[:, None, None] * hb
+        fr[:HH] = (fr[:HH].astype(np.float32) * (1 - al) + bgc * al).astype(np.uint8)
+        ln = np.clip(1 - np.abs(np.linspace(-1, 1, W, dtype=np.float32)) ** 2.2, 0, 1)[None, :, None] * 0.55 * hb   # 하단 가는 선(가운데 진하고 양끝 사라짐)
+        fr[HH - 1:HH] = (fr[HH - 1:HH].astype(np.float32) * (1 - ln) + np.array(C_NOW, np.float32) * ln).astype(np.uint8)
+        fr[:HH - 1, :sc(6)] = (fr[:HH - 1, :sc(6)].astype(np.float32) * (1 - hb) + np.array(C_NOW, np.float32) * hb).astype(np.uint8)   # 금색 탭
+    for lb, a in capa.items():
+        dpart, _, npart = lb.partition(' · ')
+        ld = tlayer(dpart, 22, XB, (255, 255, 255), 0); x0 = sc(22)
+        put_left(fr, ld, x0, HH / 2 - sc(1), a); x1 = x0 + ld.shape[1] - sc(24)
+        if npart:
+            cv2.line(fr, (int(x1 + sc(8)), int(HH * 0.26)), (int(x1 + sc(8)), int(HH * 0.74)), (110, 128, 156), max(1, S), cv2.LINE_AA) if a > 0.98 else None
+            put_left(fr, tlayer(npart, 17, MED, (205, 216, 234), 1), x1 + sc(20), HH / 2, a)
+    for (ti, sb), a in tita.items():
+        ls = tlayer(sb, 12, MED, C_TEXT2, 1); lt = tlayer(ti, 20, BOLD, C_NOW, 1)
+        xr = W - sc(26); put_at(fr, ls, xr - ls.shape[1] / 2 + sc(10), HH / 2 + sc(1), a)
+        xt = xr - ls.shape[1] + sc(10) - lt.shape[1] / 2 - sc(4); put_at(fr, lt, xt, HH / 2, a)
+        cx = int(xt - lt.shape[1] / 2 - sc(2)); r = sc(4); ov = fr.copy()
+        cv2.fillConvexPoly(ov, np.array([[cx, HH // 2 - r], [cx + r, HH // 2], [cx, HH // 2 + r], [cx - r, HH // 2]], np.int32), C_EV, cv2.LINE_AA); fr[:] = cv2.addWeighted(ov, a, fr, 1 - a, 0)
+    hf = 1 - smooth((t - (TX0 - FL)) / FL)
+    if hf > 0.003: fr = hud(fr, float(DOYT(min(t, TX0))), hf)
+    if t < T0 + 0.7 and not NOTITLE:
+        a = smooth(t / 0.9) * (1 - smooth((t - 1.8) / 0.9))
+        put_at(fr, tlayer('2026', 120, XB, (255, 255, 255), 4), W / 2, H * 0.43, a)
+        put_at(fr, tlayer('유년부  ·  한 해의 기록', 20, MED, C_TEXT2, 4), W / 2, H * 0.43 + sc(84), a * smooth((t - 0.4) / 0.8))
+    for i, m in enumerate(MSG):
+        ts = TX0 + MSGD * i; a = smooth((t - ts) / 0.4) * (1 - smooth((t - ts - MSGD + 0.8) / 0.4))
+        if a > 0.003: put_at(fr, tlayer(m, 34 if len(m) < 20 else 30, BOLD, (255, 255, 255), 2), W / 2, H * 0.47, a)
+    if t > DUR - 1.0:
+        k = smooth((t - (DUR - 1.0)) / 1.0); fr = (fr.astype(np.float32) * (1 - k) + np.array([14, 22, 38], np.float32) * k).astype(np.uint8)
+    return fr
+
+def render(out):
+    ff = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
+                           '-c:v', 'libx264', '-crf', os.environ.get('YB_CRF', '17' if S > 1 else '22'), '-preset', 'slow' if S > 1 else 'veryfast', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], stdin=subprocess.PIPE)
+    for f in range(TOTAL_F):
+        ff.stdin.write(np.ascontiguousarray(frame(f)).tobytes())
+        if f % 600 == 0: print(f'{f}/{TOTAL_F}', file=sys.stderr, flush=True)
+    ff.stdin.close(); ff.wait()
+    bpm = 72; bars = int(DUR / (4 * 60 / bpm)) + 1
+    def e(tm):
+        if tm > TX0: return 0.25
+        k = bisect.bisect_right(T0S, tm) - 1; return 0.3 if k < 0 else (0.72 if SC[min(k, len(SC) - 1)]['title'] else 0.5)
+    json.dump(dict(bpm=bpm, total_beats=int(DUR * bpm / 60), energy=[e(b * 4 * 60 / bpm) for b in range(bars)], cuts=[]), open('cues4.json', 'w'))
+    json.dump([dict(t=s['t0'], date=s['date'], photos=[q['full'] for q, _ in s['photos']]) for s in SC], open('selection4.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
+    allp = [q['pid'] for s in SC for q, _ in s['photos']]; print('사용 사진', len(allp), '중복', len(allp) - len(set(allp)), file=sys.stderr)
+
+if __name__ == '__main__':
+    render(sys.argv[1] if len(sys.argv) > 1 else 'full4_silent.mp4')
