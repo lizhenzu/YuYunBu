@@ -41,6 +41,8 @@ namespace BulletinBoard.Services.ContentPlatform
         Task<ContentPushResult> PushPrayerAsync(Prayer365Item item);
         /// <summary>계정 이관 (POST /api/platform/import/yuyunbu, 2026-12-18). Ok 면 Text = 받은 JSON, 아니면 안내 문구. Fatal = 키 · 주소 · 설정 문제(다음 묶음도 똑같이 실패)</summary>
         Task<(bool Ok, bool Fatal, string Text)> PushAccountsAsync(object body);
+        /// <summary>통독 실적 반영 (POST /api/platform/import/yuyunbu/reading, 2026-12-25). 돌려주는 값은 PushAccountsAsync 와 같다.</summary>
+        Task<(bool Ok, bool Fatal, string Text)> PushReadingAsync(object body);
     }
 
     /// <summary>
@@ -258,7 +260,11 @@ namespace BulletinBoard.Services.ContentPlatform
 
         // ─────────────────────────── 계정 이관 ───────────────────────────
 
-        public async Task<(bool Ok, bool Fatal, string Text)> PushAccountsAsync(object body)
+        public Task<(bool Ok, bool Fatal, string Text)> PushAccountsAsync(object body) => PostAsync("/api/platform/import/yuyunbu", body);
+
+        public Task<(bool Ok, bool Fatal, string Text)> PushReadingAsync(object body) => PostAsync("/api/platform/import/yuyunbu/reading", body);
+
+        private async Task<(bool Ok, bool Fatal, string Text)> PostAsync(string path, object body)
         {
             if (!IsConfigured)
                 return (false, true, "플랫폼 주소(QuizPlatform:BaseUrl)나 API 키(CONTENT_API_KEY)가 설정되지 않았어요.");
@@ -269,7 +275,7 @@ namespace BulletinBoard.Services.ContentPlatform
                 bool transient;
                 try
                 {
-                    using var req = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/api/platform/import/yuyunbu")
+                    using var req = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}{path}")
                     {
                         Content = new StringContent(json, Encoding.UTF8, "application/json")
                     };

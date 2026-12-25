@@ -18,7 +18,8 @@ public class ChallengeMigrateController : Controller
     public const int BatchSize = 25;
     private readonly IChallengeMigrateService _svc;
     private readonly IContentPlatformClient _platform;
-    public ChallengeMigrateController(IChallengeMigrateService svc, IContentPlatformClient platform) { _svc = svc; _platform = platform; }
+    private readonly IChallengeReadingService _reading;
+    public ChallengeMigrateController(IChallengeMigrateService svc, IChallengeReadingService reading, IContentPlatformClient platform) { _svc = svc; _reading = reading; _platform = platform; }
 
     [HttpGet]
     public async Task<IActionResult> Index()
@@ -31,4 +32,20 @@ public class ChallengeMigrateController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Send(int offset, int size = BatchSize) => Json(await _svc.SendBatchAsync(offset, size));
+
+    /// <summary>통독 실적 반영 (2026-12-25 사용자, 챌린지 ADR 0169): 누르는 그때의 통독 기록(몇 독 · 어디까지)을 챌린지에 바꿔 넣는다.</summary>
+    [HttpGet]
+    public async Task<IActionResult> Reading()
+    {
+        ViewBag.Blocked = !_platform.IsConfigured ? "서버에 플랫폼 주소(QuizPlatform:BaseUrl)나 API 키(CONTENT_API_KEY)가 설정되지 않았어요." : await _reading.BlockedAsync();
+        ViewBag.BatchSize = ReadingBatchSize;
+        return View(ViewBag.Blocked == null ? await _reading.LoadAsync() : new List<ReadingPerson>());
+    }
+
+    /// <summary>한 사람의 읽은 절이 몇만 개일 수 있어 몇 명씩만 보낸다.</summary>
+    public const int ReadingBatchSize = 3;
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> SendReading([FromForm] List<string> users) => Json(await _reading.SendAsync((users ?? new()).Take(ReadingBatchSize).ToList()));
 }

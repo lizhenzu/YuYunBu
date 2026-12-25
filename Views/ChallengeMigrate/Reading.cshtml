@@ -1,0 +1,141 @@
+@model List<BulletinBoard.Services.ChallengeMigrate.ReadingPerson>
+@{
+    Layout = null;
+    string blocked = ViewBag.Blocked as string;
+    int batch = (int)ViewBag.BatchSize;
+}
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>통독 실적 반영</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@@400;700;800&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        :root { --blue: #2F80ED; --soft: #EAF2FD; --ink: #111827; --tx: #374151; --dim: #9CA3AF; --dim2: #6B7280; --line: #EEF0F3; --grey: #F4F6F9; --red: #D9534F; --ring: 0 0 0 3px rgba(47,128,237,.25); }
+        body { margin: 0; background: #FFFFFF; color: var(--tx); font-family: "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+        a { color: inherit; text-decoration: none; }
+        .sh { max-width: 760px; margin: 0 auto; padding: 0 16px 40px; }
+        .hdTop { padding: 14px 0 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--dim2); }
+        .hdTop a { font-weight: 700; color: var(--tx); }
+        .hdTop .sep { margin: 0 6px; color: #D1D5DB; }
+        h1 { margin: 18px 0 4px; font-size: 22px; font-weight: 800; color: var(--ink); }
+        .lead { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--dim2); }
+        .lead b { color: var(--tx); }
+        .sum { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+        .sum div { background: var(--grey); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+        .sum b { display: block; font-size: 20px; font-weight: 800; color: var(--ink); }
+        .sum small { display: block; font-size: 12px; color: var(--dim2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .warn { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: #FDEEEE; color: var(--red); font-size: 13px; font-weight: 700; }
+        .go { width: 100%; height: 50px; margin-top: 16px; border: 0; border-radius: 14px; background: var(--blue); color: #fff; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer; }
+        .go:disabled { background: #C9D6E8; cursor: default; }
+        .go:focus-visible { outline: none; box-shadow: var(--ring); }
+        .msg { margin-top: 12px; font-size: 13.5px; line-height: 1.6; }
+        .msg.ok { color: #1E7B4F; }
+        .msg.err { color: var(--red); font-weight: 700; }
+        .skip { margin-top: 8px; font-size: 12.5px; color: var(--dim2); }
+        .skip li { margin: 2px 0; }
+        .sec { margin: 24px -16px 0; padding: 10px 16px; background: var(--grey); font-size: 16px; font-weight: 800; color: var(--ink); }
+        .sec small { font-size: 12px; font-weight: 700; color: var(--dim2); margin-left: 6px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+        td { padding: 8px 4px; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        td.n { font-weight: 700; color: var(--ink); }
+        td b { color: var(--ink); }
+        td small { display: block; font-size: 11.5px; color: var(--dim2); overflow: hidden; text-overflow: ellipsis; }
+        td.n { width: 27%; } td.d { width: 13%; } td.s { width: 25%; white-space: normal; font-size: 12px; color: var(--dim2); }
+        td.s.ok { color: #1E7B4F; font-weight: 700; } td.s.no { color: var(--red); font-weight: 700; }
+        th { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: left; font-size: 12px; color: var(--dim2); }
+    </style>
+</head>
+<body>
+<div class="sh">
+    <div class="hdTop"><a href="/">홈</a><span class="sep">·</span><a href="/HumanResource/ManageUserInfo">정보 관리</a><span class="sep">·</span><a href="/ChallengeMigrate">챌린지 방으로 이관</a><span class="sep">·</span>통독 실적 반영</div>
+    <h1>통독 실적 반영</h1>
+    <p class="lead">
+        버튼을 누르는 <b>그때의 통독 기록</b>(몇 독 · 어디까지 읽었는지)을 <b>도전!!! 성경말씀</b>에 넣어요.
+        챌린지에 있던 그 사람의 통독 기록은 <b>유년부 것으로 바뀌어요</b>. 여러 번 눌러도 결과는 같아요.
+        계정을 먼저 이관한 사람만 들어가고, 옮겨 온 완독에는 챌린지 선물이 생기지 않아요.
+    </p>
+
+    <div class="sum">
+        <div><b>@Model.Count</b><small>통독 기록이 있는 사람</small></div>
+        <div><b>@Model.Sum(p => p.Completed)</b><small>완독 횟수 합계</small></div>
+    </div>
+
+    @if (blocked != null) { <div class="warn">@blocked</div> }
+    <form id="mg">
+        @Html.AntiForgeryToken()
+        <button type="submit" class="go" id="go" @(blocked != null || Model.Count == 0 ? "disabled" : "")>통독 실적 반영 (@(Model.Count)명)</button>
+    </form>
+    <div class="msg" id="msg" aria-live="polite"></div>
+
+    <div class="sec">통독 기록<small>@(Model.Count)명</small></div>
+    <table>
+        <thead><tr><th style="width:25%">이름</th><th style="width:13%">몇 독</th><th style="width:37%">어디까지</th><th style="width:25%">결과</th></tr></thead>
+        <tbody>
+        @foreach (var p in Model)
+        {
+            <tr data-u="@p.UserName">
+                <td class="n">@(p.Name.Length > 0 ? p.Name : "(이름 없음)")<small>@p.UserName</small></td>
+                <td class="d"><b>@(p.Completed)독</b></td>
+                <td>@if (p.LastBook != null) { <b>@p.LastBook @(p.LastChapter):@(p.LastVerse)</b><small>@(p.Chapters.ToString("N0"))/1,189장 · @p.LastAt?.ToString("M월 d일")</small>if (p.Chapters >= 1189) { <small>챌린지에서는 1독 추가</small> } } else { <text>아직 없음</text> }</td>
+                <td class="s"></td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</div>
+<script>
+(() => {
+    const size = @batch;
+    let rows = [...document.querySelectorAll('tr[data-u]')];
+    const f = document.getElementById('mg'), go = document.getElementById('go'), msg = document.getElementById('msg');
+    const token = f.querySelector('input[name="__RequestVerificationToken"]').value;
+    f.addEventListener('submit', async e => {
+        e.preventDefault();
+        if (!confirm(rows.length + '명의 통독 실적을 챌린지에 반영할까요?\n챌린지에 있던 통독 기록은 유년부 것으로 바뀌어요.')) return;
+        go.disabled = true; msg.className = 'msg';
+        msg.textContent = '지금 통독 기록을 읽는 중';
+        try {   // 화면을 연 뒤에 읽은 것까지: 명단을 새로 받는다
+            const res = await fetch('/ChallengeMigrate/Reading', { cache: 'no-store' });
+            const fresh = new DOMParser().parseFromString(await res.text(), 'text/html').querySelector('tbody');
+            if (!res.ok || !fresh) throw 0;
+            document.querySelector('tbody').replaceWith(fresh);
+            rows = [...document.querySelectorAll('tr[data-u]')];
+        } catch {
+            msg.className = 'msg err'; msg.textContent = '통독 기록을 읽지 못했어요. 새로고침하고 다시 눌러 주세요.'; go.disabled = false;
+            return;
+        }
+        rows.forEach(r => { r.lastElementChild.textContent = ''; r.lastElementChild.className = 's'; });
+        const byName = new Map(rows.map(r => [r.dataset.u.toLowerCase(), r]));
+        let ok = 0, no = 0;
+        for (let off = 0; off < rows.length; off += size) {
+            msg.textContent = '보내는 중 ' + Math.min(off + size, rows.length) + ' / ' + rows.length + '명';
+            const body = new URLSearchParams();
+            rows.slice(off, off + size).forEach(r => body.append('users', r.dataset.u));
+            let r;
+            try {
+                const res = await fetch('/ChallengeMigrate/SendReading', { method: 'POST', headers: { 'RequestVerificationToken': token }, body });
+                r = await res.json();
+            } catch { r = { ok: false, message: '서버에 연결하지 못했어요.' }; }
+            for (const x of r.rows || []) {
+                const cell = byName.get(x.userName.toLowerCase())?.lastElementChild;
+                if (cell) { cell.textContent = x.text; cell.className = 's ' + (x.ok ? 'ok' : 'no'); }
+                x.ok ? ok++ : no++;
+            }
+            if (!r.ok) {
+                msg.className = 'msg err';
+                msg.textContent = (off + 1) + '번째 사람부터 보내지 못했어요: ' + r.message + ' (다시 누르면 처음부터 다시 보내요.)';
+                go.disabled = false;
+                return;
+            }
+        }
+        msg.className = no ? 'msg err' : 'msg ok';
+        msg.textContent = '끝났어요. 반영 ' + ok + '명 · 안 된 사람 ' + no + '명' + (no ? ' (아래 결과 칸에 까닭이 있어요)' : '');
+        go.disabled = false;
+    });
+})();
+</script>
+</body>
+</html>
