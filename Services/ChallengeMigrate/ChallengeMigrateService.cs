@@ -41,7 +41,8 @@ namespace BulletinBoard.Services.ChallengeMigrate
         public string Message { get; set; } = "";
         public int Sent { get; set; }
         public int Created { get; set; }
-        public int Updated { get; set; }
+        public int Updated { get; set; }    // 이미 있는 계정의 빈 전화번호를 채운 수(2026-12-28)
+        public int Existing { get; set; }   // 이미 있어서 그대로 둔 수
         public List<string[]> Skipped { get; set; } = new();   // [아이디, 까닭]
     }
 
@@ -187,6 +188,7 @@ ORDER BY u.[UserName];";
                 var root = doc.RootElement;
                 result.Created = root.TryGetProperty("created", out var c) ? c.GetInt32() : 0;
                 result.Updated = root.TryGetProperty("updated", out var u) ? u.GetInt32() : 0;
+                result.Existing = root.TryGetProperty("existing", out var ex) ? ex.GetInt32() : 0;
                 if (root.TryGetProperty("skipped", out var s) && s.ValueKind == JsonValueKind.Array)
                     foreach (var x in s.EnumerateArray())
                         result.Skipped.Add(new[] { x.TryGetProperty("userName", out var n) ? n.GetString() ?? "" : "", x.TryGetProperty("reason", out var w) ? w.GetString() ?? "" : "" });
