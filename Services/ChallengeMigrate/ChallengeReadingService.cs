@@ -20,7 +20,7 @@ namespace BulletinBoard.Services.ChallengeMigrate
         public DateTime? LastAt { get; set; }
     }
 
-    /// <summary>한 사람을 보낸 결과. Ok = 챌린지에 들어간 값이 보낸 값과 같다.</summary>
+    /// <summary>한 사람을 보낸 결과. Ok = 챌린지에 합쳐진 값이 보낸 값보다 모자라지 않다.</summary>
     public class ReadingSendRow
     {
         public string UserName { get; set; } = "";
@@ -47,7 +47,7 @@ namespace BulletinBoard.Services.ChallengeMigrate
     ///  · 몇 독: 완독 회차 + 횟수만 있고 회차 줄이 없는 것(UserBibleProgressCompleted.readBibleAllCount)도 채워 보낸다
     ///  · 어디까지: 읽는 중인 회차의 읽은 절과 보던 위치
     ///  · 시각은 한국 시각으로 적혀 있어 UTC 로 바꿔 보낸다
-    /// 챌린지는 그 사람의 통독 기록을 보낸 것으로 바꿔 넣는다. 몇 번 보내도 결과는 같다.
+    /// 챌린지는 그 사람의 챌린지 통독 기록과 합친다(2026-12-28). 아무 기록도 지우지 않고, 몇 번 보내도 결과는 같다.
     /// </summary>
     public class ChallengeReadingService : IChallengeReadingService
     {
@@ -234,8 +234,9 @@ SELECT RoundNo, BookId, Chapter, LastViewedVerse, UpdatedAt FROM dbo.DM2_Reading
                 {
                     var u = x.GetProperty("userName").GetString() ?? "";
                     var got = (x.GetProperty("completed").GetInt32(), x.GetProperty("chapters").GetInt32(), x.GetProperty("verses").GetInt32());
-                    bool same = sent.TryGetValue(u, out var s) && s == got;
-                    result.Rows.Add(new ReadingSendRow { UserName = u, Ok = same, Text = same ? "반영됨" : $"다름: 챌린지 {got.Item1}독 · {got.Item2}장 · {got.Item3}절" });
+                    // 합친 값이라 보낸 것보다 많을 수 있다. 지금 회차는 챌린지 쪽 완독 · 새 회차 시작에 따라 다를 수 있어 장 수는 견주지 않는다
+                    bool all = sent.TryGetValue(u, out var s) && got.Item1 >= s.Completed && got.Item3 >= s.Verses;
+                    result.Rows.Add(new ReadingSendRow { UserName = u, Ok = all, Text = $"{(all ? "합쳐짐" : "다름")}: {got.Item1}독 · {got.Item2}장" });
                 }
                 foreach (var x in doc.RootElement.GetProperty("skipped").EnumerateArray())
                     result.Rows.Add(new ReadingSendRow { UserName = x.GetProperty("userName").GetString() ?? "", Text = x.GetProperty("reason").GetString() ?? "" });

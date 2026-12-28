@@ -33,7 +33,7 @@ public class ChallengeMigrateController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Send(int offset, int size = BatchSize) => Json(await _svc.SendBatchAsync(offset, size));
 
-    /// <summary>통독 실적 반영 (2026-12-25 사용자, 챌린지 ADR 0169): 누르는 그때의 통독 기록(몇 독 · 어디까지)을 챌린지에 바꿔 넣는다.</summary>
+    /// <summary>통독 실적 반영 (2026-12-25 사용자, 챌린지 ADR 0169): 누르는 그때의 통독 기록(몇 독 · 어디까지)을 챌린지 기록과 합친다(2026-12-28).</summary>
     [HttpGet]
     public async Task<IActionResult> Reading()
     {
