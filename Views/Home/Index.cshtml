@@ -2248,291 +2248,34 @@
             string _hNextLabel = _hAllDone ? "단계" : _hIdx < 3 ? $"{_hStages[_hIdx + 1].name}까지" : "숲 완성까지";
             string _hNextValue = _hAllDone ? "숲 완성" : $"{(_hNow.to - integratedTotal):N0}점";
         }
-        <header class="hero heroD">
-
-            <!-- 배경 발광 orb (흰 배경이라 CSS 로 숨김) -->
-            <div class="hero-orb hero-orb1" aria-hidden="true"></div>
-            <div class="hero-orb hero-orb2" aria-hidden="true"></div>
-            <div class="hero-orb hero-orb3" aria-hidden="true"></div>
-
-            <!-- ① 맨 위: 영어 말씀 띠 — 10구절을 하루에 하나씩 돌아가며(라운드 로빈, 한국 날짜 기준) -->
-            @{
-                // 길이 제한 : "✝ Don't be afraid, for I am with you.(Isaiah 41:10)" (51자) 를 넘지 않게
-                string[] heroVerses =
-                {
-                    "Don't be afraid, for I am with you.(Isaiah 41:10)",
-                    "The Lord is my shepherd.(Psalm 23:1)",
-                    "I can do all things through Christ.(Phil 4:13)",
-                    "God is love.(1 John 4:8)",
-                    "Be still, and know that I am God.(Psalm 46:10)",
-                    "Trust in the Lord with all your heart.(Prov 3:5)",
-                    "Rejoice in the Lord always.(Phil 4:4)",
-                    "With God all things are possible.(Matt 19:26)",
-                    "Cast all your anxiety on him.(1 Pet 5:7)",
-                    "Come to me, and I will give you rest.(Matt 11:28)"
-                };
-                int heroVerseNo = (int)((DateHelper.GetKoreaToday().Date - new DateTime(2026, 1, 1)).TotalDays % heroVerses.Length);
-            }
-            <div class="hero-topbar">
-                <div class="hero-church-chip">✝ @heroVerses[heroVerseNo]</div>
-            </div>
-
-            <div class="hd-body">
-                <!-- ② 인사 (예전 배치) + 큰 얼굴 사진 -->
-                <div class="hero-main">
-                    <div class="hero-text">
-                        <div class="hero-greeting">안녕하세요</div>
-                        @if (!string.IsNullOrWhiteSpace(userFullName))
-                        {
-                            <div class="hero-name">@userFullName<span class="hero-nim">님</span></div>
-                        }
-                        @* 2026-10-05: 맨 위 바에 이미 있는 교회 이름 · 날짜는 뺐다(중복).  대신 ① 고정 환영 문구 ② 요일별로 바뀌는 문구.
-                           명언(OneLineText)은 계속 숨김 — 아래 hd-quote 의 display:none *@
-                        @{
-                            string[] heroDayLines =
-                            {
-                                "오늘은 예배 날이에요. 오전 10시에 만나요",                 // 일
-                                "새 한 주가 시작됐어요. 오늘 말씀부터 읽어 볼까요?",        // 월
-                                "어제보다 한 걸음, 오늘 말씀도 차근차근 읽어요",            // 화
-                                "한 주의 가운데예요. 말씀으로 힘을 내요",                   // 수
-                                "주일이 점점 가까워져요. 오늘 말씀도 챙겨요",               // 목
-                                "한 주 수고했어요. 오늘 말씀으로 마무리해요",               // 금
-                                "내일은 예배 날이에요. 오늘 말씀을 미리 읽어 볼까요?",      // 토
-                            };
-                        }
-                        @* 부서 이름만 조금 크게 · 진한 주황 + 옅은 밑줄(도전 성경말씀 부서 홈과 같은 모양) *@
-                        <div class="hero-welcome">@if (string.IsNullOrWhiteSpace(DepartmentName)) { <text>오심을 환영해요</text> } else { <em class="hero-dept">@DepartmentName</em><text>에 오심을 환영해요</text> }</div>
-                        @{
-                            // 문장이 둘이면(". " 뒤에 또 문장) 두 번째 문장은 다음 줄로 — 문구를 새로 지어도 자동으로 적용된다
-                            var heroDayLine = heroDayLines[(int)kNow.DayOfWeek];
-                            var heroDayParts = heroDayLine.Split(new[] { ". " }, 2, StringSplitOptions.None);
-                            string heroDay1 = heroDayParts.Length > 1 ? heroDayParts[0] + "." : heroDayParts[0];
-                            string heroDay2 = heroDayParts.Length > 1 ? heroDayParts[1] : "";
-                        }
-                        <div class="hero-dayline">@heroDay1@if (heroDay2.Length > 0) {<br />@heroDay2}</div>
-                    </div>
-                    <div class="hero-avatar"
-                         ontouchstart="document.querySelectorAll('img').forEach(function(i){if(!i.complete)i.src='';})" onclick="showNavLoading();document.querySelectorAll('img').forEach(function(i){if(!i.complete)i.src='';});requestAnimationFrame(function(){requestAnimationFrame(function(){location.href='@profileClickUrl';});});"
-                         title="내 정보 / 사진 변경"
-                         role="button" tabindex="0">
-                        <div class="hero-avatar-ring" aria-hidden="true"></div>
-                        <img id="myProfileImg"
-                             src="@profileImgSrc"
-                             alt="대표 프로필"
-                             width="76" height="76"
-                             decoding="async"
-                             fetchpriority="high"
-                             onerror="this.onerror=null;this.src='@ConstatsCommon.representFaceImage'" />
-                    </div>
-                </div>
-
-                <!-- ③ 도토리 게이지 + 점수 (로그인한 사람만) -->
-                @if (_hShow)
-                {
-                    <div class="hd-grow">
-                        <a class="hd-gauge" href="/StudentPointDashboard4/Index" title="@ConstatsCommon.myDoToRi 성장일지">
-                            <svg viewBox="0 0 124 124" width="96" height="96" aria-hidden="true">
-                                <circle cx="62" cy="62" r="54" fill="none" stroke="#ECEFF3" stroke-width="10" />
-                                <circle cx="62" cy="62" r="54" fill="none" stroke="#2E9E5B" stroke-width="10" stroke-linecap="round"
-                                        stroke-dasharray="339.29" stroke-dashoffset="@_hOffset.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" transform="rotate(-90 62 62)" />
-                            </svg>
-                            <span class="hd-gin"><span><i>@_hNow.emoji</i><em>@(_hAllDone ? "숲 완성" : $"{_hNow.name} {_hPct}%")</em></span></span>
-                        </a>
-                        <div class="hd-stat">
-                            <div><small>@ConstatsCommon.myDoToRi</small><b>@integratedTotal.ToString("N0")<em>점</em></b></div>
-                            <div><small>@_hNextLabel</small><b>@_hNextValue</b></div>
-                            <a class="hd-go" href="/StudentPointDashboard4/Index"><span>@_hTitle</span><span>성장일지 ›</span></a>
-                        </div>
-                    </div>
-                }
-
-                <!-- ④ 맨 아래: 명언(숨김) + 바로가기 설치(작은 알약, 설치 안 된 기기에서만) -->
-                <div class="hd-foot">
-                    @* 명언 한 줄은 2026-10-04 홈에서 숨겼다 — style="display:none" 만 지우면 다시 보인다 *@
-                    <div class="hero-verse hd-quote" style="display:none">
-                        <div class="hero-verse-accent" aria-hidden="true"></div>
-                        @if (isSuperAdmin)
-                        {
-                            <a href="/OneLineFamousWord" class="hero-verse-txt">@ViewData["OneLineText"]</a>
-                        }
-                        else
-                        {
-                            <span class="hero-verse-txt">@ViewData["OneLineText"]</span>
-                        }
-                    </div>
-
-                    <div class="hero-actions">
-                        <button id="pwaInstallBtn" class="chipBtn changeTypeBtn" type="button" style="display:none;">
-                            바로가기 설치
-                        </button>
-                        <a id="pwaHowToBtn" class="chipBtn changeTypeBtn" href="/Home/HowToInstall"
-                           style="display:none; text-align:center;">
-                            바로가기 추가 방법
-                        </a>
-                    </div>
-                </div>
-            </div>
-
-        </header>
+        @* ── 운영 종료 안내 카드 (2026-12-30, 시안 2-3) — 인사 · 도토리 · 예배 안내 카드 자리.
+           예전 화면은 같은 폴더의 Index.cshtml.bak_20261230 *@
         <style>
-            /* 인사 + 도토리 통합 카드 — 테두리는 예배 안내 카드와 같게 */
-            .hero.heroD { padding: 0; background: #fff; border: 1.5px solid #e2e8f0; border-radius: 16px; box-shadow: 0 1px 6px rgba(0,0,0,.06); margin-bottom: 10px; }
-            .heroD .hd-body { position: relative; z-index: 2; padding: 18px 18px 16px; }
-            .heroD .hero-main { padding: 0; }
-            .heroD .hero-welcome { margin-top: 9px; font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; color: #111827; }
-            .heroD .hero-welcome .hero-dept { font-style: normal; font-size: 1.25em; font-weight: 900; color: #D9730D; padding: 0 2px; border-radius: 4px; background: linear-gradient(transparent 62%, #FFE7CC 62%); }
-            .heroD .hero-dayline { margin-top: 3px; font-size: 13px; font-weight: 500; line-height: 1.55; color: #2F80ED; word-break: keep-all; }
-
-            /* 인사 글자 — 배치는 그대로, 글꼴 굵기 · 크기 · 자간 · 줄 간격만 이전 D안 시안처럼 (2026-10-04) */
-            .heroD .hero-greeting { margin-bottom: 0; font-size: 13px; font-weight: 500; letter-spacing: 0; color: #6B7280; }
-            .heroD .hero-name { margin-top: 2px; font-size: 28px; font-weight: 800; letter-spacing: -.035em; line-height: 1.2; color: #111827; }
-            .heroD .hero-nim { margin-left: 2px; font-size: 15px; font-weight: 700; letter-spacing: 0; color: #6B7280; }
-            .heroD .hero-sub { margin-top: 8px; font-size: 12.5px; font-weight: 400; line-height: 1.6; color: #6B7280; }
-            .heroD .hero-today { margin-top: 1px; font-size: 12.5px; font-weight: 400; line-height: 1.6; color: #6B7280; }
-
-            /* 얼굴 사진 2배 (76px) — 회전 무지개 링 대신 얇은 회색 링 */
-            .heroD .hero-avatar { width: 84px; height: 84px; }
-            .heroD .hero-avatar img { width: 76px; height: 76px; top: 4px; left: 4px; border: 2px solid #fff; box-shadow: 0 2px 8px rgba(15,23,42,.10); }
-            .heroD .hero-avatar-ring { animation: none; background: #E2E8F0; -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #fff 0); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #fff 0); }
-
-            .heroD .hd-grow { display: flex; align-items: center; gap: 16px; margin-top: 16px; padding-top: 16px; border-top: 1px solid #EEF0F3; }
-            .heroD .hd-gauge { position: relative; flex: none; width: 96px; height: 96px; display: block; text-decoration: none; }
-            .heroD .hd-gin { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
-            .heroD .hd-gin i { display: block; font-style: normal; font-size: 30px; line-height: 1; }
-            .heroD .hd-gin em { display: block; margin-top: 3px; font-style: normal; font-size: 11px; font-weight: 800; color: #2E9E5B; }
-            .heroD .hd-stat { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; align-items: end; }
-            .heroD .hd-stat small { display: block; font-size: 11.5px; color: #6B7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-            .heroD .hd-stat b { display: block; margin-top: 2px; font-size: 20px; font-weight: 800; letter-spacing: -.02em; color: #111827; font-variant-numeric: tabular-nums; }
-            .heroD .hd-stat b em { margin-left: 1px; font-style: normal; font-size: 12px; font-weight: 700; color: #6B7280; }
-            .heroD .hd-stat > div + div { padding-left: 12px; border-left: 1px solid #EEF0F3; }
-            /* "나무로 자라는 중 · 성장일지 ›" — 회색 배경 없이 (2026-10-04 요청) */
-            .heroD .hd-go { grid-column: 1 / -1; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 700; color: #374151; text-decoration: none; }
-            .heroD .hd-go span:last-child { color: #2F80ED; }
-
-            .heroD .hd-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-            .heroD .hd-quote { flex: 1 1 100%; margin: 12px 0 0; }
-            .heroD .hero-actions { padding: 0; margin: 0; gap: 6px; justify-content: flex-end; }
-            .heroD .hero-actions:has(> :not([style*="none"])) { margin-top: 12px; }
-            .heroD .hero-actions .chipBtn.changeTypeBtn,
-            .heroD #pwaInstallBtn.chipBtn.changeTypeBtn {
-                padding: 8px 14px; font-size: 12.5px; font-weight: 800;
-                background: #EAF2FD !important; color: #2F80ED !important; border: 0 !important; box-shadow: none !important; text-decoration: none;
-            }
-
-            @@media (max-width: 480px) {
-                .heroD .hd-body { padding: 16px 16px 14px; }
-                .heroD .hero-name { font-size: 25px; }
-                .heroD .hero-avatar { width: 76px; height: 76px; }
-                .heroD .hero-avatar img { width: 68px; height: 68px; }
-                .heroD .hd-grow { gap: 12px; }
-                .heroD .hd-gauge, .heroD .hd-gauge svg { width: 84px; height: 84px; }
-                .heroD .hd-gin i { font-size: 26px; }
-                .heroD .hd-stat b { font-size: 18px; }
-            }
+            .end-card { background: #f97316; border-radius: 16px; padding: 0 12px 12px; margin: 0 0 10px; text-align: center; color: #fff; word-break: keep-all; }
+            .end-card-top { padding: 22px 0 20px; font-size: 13.5px; font-weight: 700; }
+            .end-card-date { margin: 4px 0; font-size: 30px; font-weight: 900; letter-spacing: -.03em; line-height: 1.3; font-variant-numeric: tabular-nums; }
+            .end-card a.end-card-go { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 10px; background: #fff; border-radius: 12px; text-decoration: none; }
+            .end-card-go-t { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 800; color: #4b5563; }
+            .end-card-go-u { font-size: 22px; font-weight: 900; color: #ea580c; }
         </style>
-
-        @* ── 예배 안내 배너 ── *@
-        @{
-            DateTime? _juboDate = ViewBag.JuboLastDate as DateTime?;
-            string _juboDateStr = _juboDate.HasValue
-                ? _juboDate.Value.ToString("yyyy년 M월 d일")
-                : "";
-        }
-        <style>
-        /* 2026-10-05: 주소 한 줄(+복사) 추가 · 주보 보기는 카드 높이만큼 위아래로 늘림 (시안 A) */
-        .worship-banner {
-            display: flex; align-items: stretch; justify-content: space-between;
-            gap: 12px; padding: 14px 16px;
-            background: #ffffff; border: 1.5px solid #e2e8f0;
-            border-radius: 16px; margin: 10px 0;
-            box-shadow: 0 1px 6px rgba(0,0,0,.06);
-        }
-        .worship-banner-left { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
-        .worship-banner-place { font-size: 12px; color: #78716c; margin-top: 2px; }
-        .worship-banner-addr { font-size: 11.5px; color: #a8a29e; line-height: 1.5; word-break: keep-all; }
-        .worship-banner-cp {
-            display: inline-flex; align-items: center; justify-content: center;
-            width: 22px; height: 18px; margin-left: 5px; vertical-align: -3px;
-            border: 0; border-radius: 999px; background: #f5f5f4; color: #78716c; cursor: pointer; padding: 0;
-        }
-        .worship-banner-cp:hover { color: #1e293b; }
-        .worship-banner-cp.ok { background: #dcfce7; color: #15803d; }
-        .worship-banner-cp svg { width: 11px; height: 11px; }
-        .worship-banner-label {
-            font-size: 10px; font-weight: 700; color: #6366f1;
-            text-transform: uppercase; letter-spacing: .5px;
-        }
-        .worship-banner-time {
-            font-size: 15px; font-weight: 800; color: #1e293b; line-height: 1.3;
-        }
-        .worship-banner-right {
-            display: flex; flex-shrink: 0;
-        }
-        .worship-banner-jubo-btn {
-            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px;
-            background: #f97316; color: #fff; border-radius: 10px;
-            padding: 12px 16px; text-decoration: none; white-space: nowrap;
-        }
-        .worship-banner-jubo-btn-label {
-            font-size: 14.5px; font-weight: 700; line-height: 1;
-        }
-        .worship-banner-jubo-date {
-            font-size: 11.5px; opacity: .85; line-height: 1;
-        }
-        /* 휴대폰 — 복사 버튼 숨김 · 주보 박스는 늘리지 않고 가운데, 안쪽 여백 줄임 (2026-10-05) */
-        @@media (max-width: 600px) {
-            .worship-banner-cp { display: none; }
-            .worship-banner-right { align-items: center; }
-            .worship-banner-jubo-btn { gap: 6px; padding: 10px 14px; }
-        }
-        </style>
-        <div class="worship-banner">
-            <div class="worship-banner-left">
-                <span class="worship-banner-label">⛪️ 주일학교 유년부예배 안내</span>
-                <span class="worship-banner-time">매주 일요일 오전 10시</span>
-                <span class="worship-banner-place">비전센터 3층</span>
-                <span class="worship-banner-addr">서울특별시 송파구 석촌호수로 102<button type="button" class="worship-banner-cp" onclick="copyWorshipAddr(this)" title="주소 복사" aria-label="주소 복사"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M3 11V3.5A1.5 1.5 0 0 1 4.5 2H11"/></svg></button></span>
+        <div class="end-card">
+            <div class="end-card-top">
+                <div>이 홈페이지는</div>
+                <div class="end-card-date">2026년 12월 31일</div>
+                <div>까지만 운영합니다.</div>
             </div>
-            <div class="worship-banner-right">
-                <a class="worship-banner-jubo-btn" href="/BandBoard/Index?boardTableName=BandJuboPosts&boardName=주보게시판" onclick="showNavLoading();">
-                    <span class="worship-banner-jubo-btn-label">📋 주보 보기</span>
-                    @if (!string.IsNullOrWhiteSpace(_juboDateStr))
-                    {
-                        <span class="worship-banner-jubo-date">@_juboDateStr</span>
-                    }
-                </a>
-            </div>
+            <a class="end-card-go" href="https://www.wordcamp.co.kr">
+                <span class="end-card-go-t">새 홈페이지 가기
+                    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5" /></svg>
+                </span>
+                <span class="end-card-go-u">www.wordcamp.co.kr</span>
+            </a>
         </div>
 
         @* 수험생을 위한 기도 카드 — 홈에서 제거 (2026-12-11). 되살리려면 아래 줄의 주석을 풀면 된다.
            @await Html.PartialAsync("_Banner_ExamPrayer") *@
 
-        <script>
-            /* 예배 장소 주소 복사 — 성공하면 아이콘이 잠깐 초록 체크로 바뀐다 */
-            function copyWorshipAddr(btn) {
-                var t = '서울특별시 송파구 석촌호수로 102';
-                var icon = btn.innerHTML;
-                function done(ok) {
-                    btn.classList.toggle('ok', ok);
-                    btn.title = ok ? '복사했어요' : '복사하지 못했어요';
-                    if (ok) btn.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
-                    setTimeout(function () { btn.classList.remove('ok'); btn.innerHTML = icon; btn.title = '주소 복사'; }, 1600);
-                }
-                function fallback() {
-                    try {
-                        var ta = document.createElement('textarea');
-                        ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px';
-                        document.body.appendChild(ta); ta.select();
-                        var ok = document.execCommand('copy'); document.body.removeChild(ta); return ok;
-                    } catch (e) { return false; }
-                }
-                if (navigator.clipboard && window.isSecureContext) {
-                    navigator.clipboard.writeText(t).then(function () { done(true); }, function () { done(fallback()); });
-                } else {
-                    done(fallback());
-                }
-            }
-        </script>
+
 
         @* 추석맞이 우리 가족 사진 콘테스트는 2026-10-04 "최신 게시" 카드 아래로 옮김 *@
 
