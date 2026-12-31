@@ -238,7 +238,12 @@ namespace BulletinBoard.Controllers
         public async Task<IActionResult> HowToInstall_iPhone() => View();
 
         // ✅ 메인(간단 화면)
-        public async Task<IActionResult> Index()
+        public Task<IActionResult> Index() => HomeScreen("Index");
+
+        // 예전 메인 화면 (2026-12-30 백업본) — /Home/Main.  홈과 같은 데이터를 쓰고 화면만 다르다
+        public Task<IActionResult> Main() => HomeScreen("Main");
+
+        private async Task<IActionResult> HomeScreen(string viewName)
         {
             // 📊 방문자 집계는 Startup.cs 의 미들웨어에서 모든 화면 진입을 대상으로 처리한다 (2026-10-11).
 
@@ -246,10 +251,10 @@ namespace BulletinBoard.Controllers
             //    홈을 만드는 데 시간이 걸려도 하얀 화면 대신 '잠시만 기다려 주세요' 카드가 보인다.
             // 🙏 오늘의 특별 기도 — 정해진 날 처음 홈에 들어오면 안내 화면(버튼 두 개: 수험생 기도 · 유년부 홈)을 보여 준다
             //    (하루 한 번, TodayFeaturedPray) — 2026-11-19: 기도문으로 바로 보내던 것을 안내 화면으로 바꿈
-            if (ShouldRedirectToFeaturedPray())
+            if (viewName == "Index" && ShouldRedirectToFeaturedPray())
                 return View("~/Views/Home/SuneungLanding.cshtml");
 
-            if (ShouldShowHomeSplash())
+            if (viewName == "Index" && ShouldShowHomeSplash())
                 return View("~/Views/Home/IndexSplash.cshtml");
 
             StartHomeTiming();
@@ -789,7 +794,7 @@ namespace BulletinBoard.Controllers
             }
 
             HomeMark("gift");
-            return await IndexCore(viewName: "Index");
+            return await IndexCore(viewName);
         }
 
         // ⚡ 데이터만 돌려준다 (ViewBag 할당은 호출한 쪽에서). 사용자와 무관하므로 캐시한다.
@@ -1074,7 +1079,7 @@ namespace BulletinBoard.Controllers
             // ⚡ 2026-11-17: 아래 세 조회(성경 진도율 · 오늘 미션 상태 · 오늘 퀴즈)는 홈(Index.cshtml)에서 쓰지 않는다.
             //    그런데도 매번 비동기 아닌 방식으로 차례로 돌아 홈이 4초 넘게 걸렸다 (오늘 미션 상태는 퀴즈 안에서 한 번 더 돌았다).
             //    홈은 건너뛰고, 이 값을 쓰는 IndexComplex 화면만 예전처럼 읽는다.
-            if (string.Equals(viewName, "Index", StringComparison.OrdinalIgnoreCase))
+            if (viewName == "Index" || viewName == "Main")
                 return View(viewName);
 
             // ✅ 진행률/오늘미션/퀴즈 세팅 후 모델 반환
